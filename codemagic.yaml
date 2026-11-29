@@ -33,6 +33,8 @@ workflows:
     max_build_duration: 30
     environment:
       flutter: stable
+      groups:
+        - netlify
     scripts:
       - name: Generate web platform
         script: flutter create --platforms=web --org com.sportshef .
@@ -42,5 +44,7 @@ workflows:
         script: flutter build web --release
       - name: Package web preview
         script: cd build/web && zip -qr ../../sportshef-web.zip .
+      - name: Deploy to Netlify
+        script: npx --yes netlify-cli deploy --prod --dir=build/web --site="$NETLIFY_SITE_ID" --auth="$NETLIFY_AUTH_TOKEN"
     artifacts:
       - sportshef-web.zip
