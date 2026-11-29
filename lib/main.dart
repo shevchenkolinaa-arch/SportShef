@@ -62,7 +62,6 @@ class SportShefHome extends StatefulWidget {
 
 class _SportShefHomeState extends State<SportShefHome> {
   int _tab = 0;
-  int _water = 1250;
   void _startWorkout() {
     setState(() {
       _tab = 1;
@@ -163,39 +162,7 @@ class _SportShefHomeState extends State<SportShefHome> {
         ),
       );
 
-  Widget _waterCard() => _panel(
-        child: Column(
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text('Водный баланс',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16)),
-                ),
-                Text('${(_water / 1000).toStringAsFixed(2)} / 2,50 л'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            LinearProgressIndicator(
-              value: (_water / 2500).clamp(0.0, 1.0),
-              color: const Color(0xFF6FA8ED),
-              backgroundColor: Colors.white12,
-              minHeight: 7,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => setState(() => _water += 250),
-                icon: const Icon(Icons.add),
-                label: const Text('250 мл'),
-              ),
-            ),
-          ],
-        ),
-      );
+  Widget _waterCard() => const WaterDiary();
 
   Widget _dashboard() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -425,7 +392,7 @@ class _SportShefHomeState extends State<SportShefHome> {
             const Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'Водный баланс и раздел прогресса пока содержат демонстрационные данные.',
+                'Раздел прогресса пока содержит демонстрационные данные.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white38, fontSize: 11),
               ),
@@ -1071,25 +1038,28 @@ class _NutritionDiaryState extends State<NutritionDiary> {
     if (picked.isEmpty) { await editFood(meal); return; }
     await editFood(meal, null, picked);
   }
+  bool isDrink(String name) => RegExp(r'вода|сок|молоко|кефир|ряженка|сливки|кофе|чай|напиток|лимонад|компот|морс|квас', caseSensitive: false).hasMatch(name);
   Future<void> editFood(String meal, [dynamic existing, List<dynamic>? preset]) async {
     String name = existing?['name']?.toString() ?? preset?[0]?.toString() ?? '';
     final values = <String>[existing?['grams']?.toString() ?? '100', for (int i = 0; i < 4; i++) existing == null ? (preset == null ? '' : preset[i+1].toString()) : existing['values'][i].toString()];
+    String unit = existing?['unit']?.toString() ?? (isDrink(name) ? 'мл' : 'г');
     final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
       title: Text(existing == null ? 'Добавить продукт' : 'Изменить продукт'),
       content: SizedBox(width: 420, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextFormField(initialValue: name, decoration: const InputDecoration(labelText: 'Название продукта'), onChanged: (v) => name = v, validator: (v) => (v ?? '').trim().isEmpty ? 'Введите название' : null),
-        const Text('Укажите КБЖУ на 100 г с упаковки продукта.'),
-        for (int i = 0; i < 5; i++) TextFormField(initialValue: values[i], decoration: InputDecoration(labelText: i == 0 ? 'Порция, г' : labels[i-1]),
+        DropdownButton<String>(value: unit, items: const [DropdownMenuItem(value: 'г', child: Text('Граммы')), DropdownMenuItem(value: 'мл', child: Text('Миллилитры'))], onChanged: (v) { if (v != null) refresh(() => unit = v); }),
+        Text('Укажите КБЖУ на 100 $unit с упаковки продукта.'),
+        for (int i = 0; i < 5; i++) TextFormField(initialValue: values[i], decoration: InputDecoration(labelText: i == 0 ? 'Порция, $unit' : labels[i-1]),
           keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => values[i] = v,
           validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 || (i == 0 && n == 0) ? 'Введите корректное число' : null; }),
       ])))),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
         FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Сохранить'))],
-    ));
+    )));
     if (!mounted || ok != true) return;
     final nums = values.map((v) => double.parse(v.replaceAll(',', '.'))).toList();
-    final item = {'name': name.trim(), 'date': key(day), 'meal': meal, 'grams': nums.first, 'values': nums.sublist(1)};
+    final item = {'name': name.trim(), 'date': key(day), 'meal': meal, 'grams': nums.first, 'unit': unit, 'values': nums.sublist(1)};
     setState(() { if (existing == null) { entries.add(item); } else { entries[entries.indexOf(existing)] = item; } });
     await save();
   }
@@ -1116,11 +1086,12 @@ class _NutritionDiaryState extends State<NutritionDiary> {
         ],
       ]))),
       if (error != null) TextButton(onPressed: save, child: Text(error!)),
+      if (!widget.summaryOnly) const WaterDiary(),
       if (!widget.summaryOnly) for (final meal in meals) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
         Row(children: [Expanded(child: Text(meal, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))), IconButton(onPressed: () => chooseFood(meal), icon: const Icon(Icons.add_circle_outline), tooltip: 'Добавить продукт')]),
         for (final e in daily.where((e) => e['meal'] == meal)) ListTile(
           title: Text(e['name'] as String),
-          subtitle: Text('${e['grams']} г · ${amount(e, 0).toStringAsFixed(1)} ккал'),
+          subtitle: Text('${e['grams']} ${e['unit'] ?? 'г'} · ${amount(e, 0).toStringAsFixed(1)} ккал'),
           onTap: () => editFood(meal, e),
           trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
             final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Удалить продукт?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить'))]));
@@ -1219,5 +1190,75 @@ class _NutritionProfileState extends State<NutritionProfile> {
       ]))),
       const Text('Расчёт по Миффлину — Сан Жеору. Цель меняет калории на 10%. Желаемый вес сохраняется как ориентир и не входит в формулу. Не предназначено для беременности, кормления грудью или лечебного питания. При медицинских ограничениях согласуйте цели со специалистом.'),
     ]);
+  }
+}
+
+class WaterDiary extends StatefulWidget {
+  const WaterDiary({super.key});
+  @override
+  State<WaterDiary> createState() => _WaterDiaryState();
+}
+class _WaterDiaryState extends State<WaterDiary> {
+  Map<String,dynamic> days = {};
+  int target = 0;
+  int? custom;
+  bool ready = false;
+  String? error;
+  String get today => DateTime.now().toIso8601String().substring(0,10);
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final profile = jsonDecode(p.getString('nutrition_profile_v1') ?? '{}') as Map;
+      final fields = profile['fields'] as List?;
+      final weight = fields == null ? null : double.tryParse(fields[2].toString().replaceAll(',', '.'));
+      final data = jsonDecode(p.getString('water_days_v1') ?? '{}') as Map<String,dynamic>;
+      if (mounted) setState(() { days = data; custom = p.getInt('water_goal_v1'); target = weight != null && weight.isFinite && weight > 0 ? (weight * 30).round() : 0; ready = true; error = null; });
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки воды'); }
+  }
+  Future<void> save() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final ok = await p.setString('water_days_v1', jsonEncode(days));
+      final ok2 = custom == null ? await p.remove('water_goal_v1') : await p.setInt('water_goal_v1', custom!);
+      if (!ok || !ok2) throw StateError('save');
+      if (mounted) setState(() => error = null);
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка сохранения воды'); }
+  }
+  void add(int ml) {
+    setState(() => days[today] = ((days[today] as num? ?? 0).toInt() + ml).clamp(0, 100000));
+    save();
+  }
+  Future<void> input(bool goal) async {
+    String value = '';
+    final form = GlobalKey<FormState>();
+    final n = await showDialog<int>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(goal ? 'Дневная цель воды' : 'Количество воды'),
+      content: Form(key: form, child: TextFormField(autofocus: true, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Миллилитры'), onChanged: (v) => value = v, validator: (v) { final n = int.tryParse(v ?? ''); return n == null || n <= 0 || n > 20000 ? 'Введите число от 1 до 20000' : null; })),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, int.parse(value)); }, child: const Text('Сохранить'))],
+    ));
+    if (!mounted || n == null) return;
+    if (goal) { setState(() => custom = n); await save(); } else { add(n); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) return error == null ? const CircularProgressIndicator() : TextButton(onPressed: load, child: Text(error!));
+    final ml = (days[today] as num? ?? 0).toInt();
+    final goal = custom ?? target;
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Питьевая вода', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      Text('$ml / ${goal > 0 ? goal.toString() : "—"} мл'),
+      LinearProgressIndicator(value: goal > 0 ? (ml / goal).clamp(0.0, 1.0).toDouble() : 0, color: Colors.lightBlue),
+      Text(goal == 0 ? 'Укажите вес в профиле или задайте цель вручную.' : 'Ориентир: 30 мл/кг. Это не обязательная норма; учитывайте другие жидкости, активность и ограничения врача.'),
+      Wrap(spacing: 8, children: [
+        for (final n in [150,250,500]) OutlinedButton(onPressed: () => add(n), child: Text('+$n мл')),
+        TextButton(onPressed: () => input(false), child: const Text('Свой объём')),
+        TextButton(onPressed: () => add(-250), child: const Text('−250 мл')),
+        TextButton(onPressed: () => input(true), child: const Text('Изменить цель')),
+        if (custom != null) TextButton(onPressed: () { setState(() => custom = null); save(); }, child: const Text('Автоцель')),
+      ]),
+      if (error != null) TextButton(onPressed: save, child: Text(error!)),
+    ])));
   }
 }
