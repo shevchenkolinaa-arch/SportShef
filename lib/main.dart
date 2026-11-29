@@ -393,50 +393,7 @@ class _SportShefHomeState extends State<SportShefHome> {
     );
   }
 
-  Widget _profile() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _header('Профиль', 'Личные настройки и цели'),
-          _panel(
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 30,
-                  backgroundColor: _orange,
-                  child: Text('S', style: TextStyle(fontSize: 26)),
-                ),
-                SizedBox(height: 15),
-                Text('Спортсмен',
-                    style:
-                        TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                Text('Демонстрационный профиль'),
-              ],
-            ),
-          ),
-          _panel(
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Мои цели',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                SizedBox(height: 12),
-                Text('Цель: набор мышечной массы'),
-                Divider(),
-                Text('Уровень: средний'),
-                Divider(),
-                Text('Тренировок в неделю: 4'),
-              ],
-            ),
-          ),
-          _panel(
-            child: const Text(
-              'Персональный ИИ-тренер будет добавлен '
-              'после реализации основных функций.',
-            ),
-          ),
-        ],
-      );
+  Widget _profile() => const NutritionProfile();
 
   @override
   Widget build(BuildContext context) {
@@ -468,7 +425,7 @@ class _SportShefHomeState extends State<SportShefHome> {
             const Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'Профиль, водный баланс и раздел прогресса пока содержат демонстрационные данные.',
+                'Водный баланс и раздел прогресса пока содержат демонстрационные данные.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white38, fontSize: 11),
               ),
@@ -1171,6 +1128,96 @@ class _NutritionDiaryState extends State<NutritionDiary> {
           }),
         ),
       ]))),
+    ]);
+  }
+}
+
+class NutritionProfile extends StatefulWidget {
+  const NutritionProfile({super.key});
+  @override
+  State<NutritionProfile> createState() => _NutritionProfileState();
+}
+class _NutritionProfileState extends State<NutritionProfile> {
+  final form = GlobalKey<FormState>();
+  final fields = List.generate(4, (_) => TextEditingController());
+  final labels = ['Возраст, лет', 'Рост, см', 'Текущий вес, кг', 'Желаемый вес, кг'];
+  int sex = 0, activity = 1, goal = 1;
+  bool ready = false;
+  List<double>? result;
+  String? error;
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final data = jsonDecode(p.getString('nutrition_profile_v1') ?? '{}') as Map;
+      if (!mounted) return;
+      setState(() {
+        for (int i = 0; i < 4; i++) { fields[i].text = (data['fields'] as List?)?[i]?.toString() ?? ''; }
+        sex = data['sex'] as int? ?? 0;
+        activity = data['activity'] as int? ?? 1;
+        goal = data['goal'] as int? ?? 1;
+        ready = true;
+      });
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки профиля'); }
+  }
+  @override
+  void dispose() { for (final c in fields) { c.dispose(); } super.dispose(); }
+  double number(int i) => double.parse(fields[i].text.replaceAll(',', '.'));
+  void calculate() {
+    if (!form.currentState!.validate()) return;
+    final age = number(0), height = number(1), weight = number(2);
+    final bmr = 10 * weight + 6.25 * height - 5 * age + (sex == 0 ? 5 : -161);
+    final maintenance = bmr * [1.2, 1.375, 1.55, 1.725, 1.9][activity];
+    final kcal = (maintenance * [0.9, 1.0, 1.1][goal]).roundToDouble();
+    final protein = weight * 1.6;
+    final fat = kcal * 0.30 / 9;
+    final carbs = (kcal - protein * 4 - fat * 9) / 4;
+    if (carbs <= 0 || kcal < 1200) {
+      setState(() { result = null; error = 'Для этих параметров нужна индивидуальная оценка специалиста.'; }); return;
+    }
+    setState(() { result = [kcal, protein.roundToDouble(), fat.roundToDouble(), carbs.roundToDouble()]; error = null; });
+  }
+  Future<void> save({bool apply = false}) async {
+    if (!form.currentState!.validate()) return;
+    if (apply && result == null) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final ok = await p.setString('nutrition_profile_v1', jsonEncode({'fields': fields.map((c) => c.text).toList(), 'sex': sex, 'activity': activity, 'goal': goal}));
+      if (!ok) throw StateError('save');
+      if (apply && !await p.setString('nutrition_goals_v1', jsonEncode(result))) throw StateError('save');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apply ? 'Цели перенесены в дневник питания' : 'Профиль сохранён')));
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка сохранения'); }
+  }
+  Widget choice(String label, int value, List<String> options, ValueChanged<int> update) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(label),
+    DropdownButton<int>(isExpanded: true, value: value, items: [for (int i = 0; i < options.length; i++) DropdownMenuItem(value: i, child: Text(options[i]))], onChanged: (v) { if (v != null) setState(() { update(v); result = null; }); }),
+  ]);
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) return error == null ? const CircularProgressIndicator() : TextButton(onPressed: load, child: Text(error!));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Профиль', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold)),
+      const Text('Персональный расчёт КБЖУ · для взрослых'),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Form(key: form, child: Column(children: [
+        choice('Пол для формулы', sex, ['Мужской','Женский'], (v) => sex = v),
+        for (int i = 0; i < 4; i++) TextFormField(controller: fields[i], decoration: InputDecoration(labelText: labels[i]), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() => result = null), validator: (v) {
+          final n = double.tryParse((v ?? '').replaceAll(',', '.'));
+          final min = [18, 100, 30, 30][i], max = [100, 250, 350, 350][i];
+          return n == null || !n.isFinite || n < min || n > max ? 'Допустимый диапазон: $min–$max' : null;
+        }),
+        const SizedBox(height: 12),
+        choice('Активность', activity, ['Минимальная','Лёгкая','Средняя','Высокая','Очень высокая'], (v) => activity = v),
+        choice('Цель', goal, ['Снижение веса','Поддержание веса','Набор массы'], (v) => goal = v),
+        Wrap(spacing: 8, children: [FilledButton(onPressed: calculate, child: const Text('Рассчитать')), OutlinedButton(onPressed: () => save(), child: const Text('Сохранить профиль'))]),
+      ])))),
+      if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+      if (result != null) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Ориентировочная дневная норма', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        for (int i = 0; i < 4; i++) Text('${['Калории','Белки','Жиры','Углеводы'][i]}: ${result![i].toStringAsFixed(0)} ${i == 0 ? 'ккал' : 'г'}'),
+        FilledButton(onPressed: () => save(apply: true), child: const Text('Применить в питании')),
+      ]))),
+      const Text('Расчёт по Миффлину — Сан Жеору. Цель меняет калории на 10%. Желаемый вес сохраняется как ориентир и не входит в формулу. Не предназначено для беременности, кормления грудью или лечебного питания. При медицинских ограничениях согласуйте цели со специалистом.'),
     ]);
   }
 }
