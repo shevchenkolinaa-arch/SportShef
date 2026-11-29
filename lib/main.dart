@@ -242,7 +242,7 @@ class _SportShefHomeState extends State<SportShefHome> {
 
   Widget _workouts() => const WorkoutDiary();
 
-  Widget _nutrition() => const NutritionDiary();
+  Widget _nutrition() => Column(children: [OutlinedButton.icon(onPressed: () => setState(() => _tab = 6), icon: const Icon(Icons.medication_outlined), label: const Text('Спортивные добавки и витамины')), const NutritionDiary()]);
 
   Widget _progress() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,9 +371,11 @@ class _SportShefHomeState extends State<SportShefHome> {
       _progress(),
       _profile(),
       _music(),
+      const SupplementDiary(),
     ];
     return Scaffold(
       appBar: AppBar(
+        actions: [IconButton(tooltip: 'Спортивные добавки', icon: const Icon(Icons.medication_outlined), onPressed: () => setState(() => _tab = 6))],
         title: const Text.rich(
           TextSpan(
             children: [
@@ -401,7 +403,7 @@ class _SportShefHomeState extends State<SportShefHome> {
         ),
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
+        selectedIndex: _tab == 6 ? 2 : _tab,
         onDestinationSelected: (index) => setState(() => _tab = index),
         backgroundColor: const Color(0xFF181818),
         indicatorColor: _orange.withValues(alpha: 0.18),
@@ -1290,5 +1292,102 @@ class _WaterDiaryState extends State<WaterDiary> {
       ]),
       if (error != null) TextButton(onPressed: save, child: Text(error!)),
     ])));
+  }
+}
+
+class SupplementDiary extends StatefulWidget {
+  const SupplementDiary({super.key});
+  @override
+  State<SupplementDiary> createState() => _SupplementDiaryState();
+}
+class _SupplementDiaryState extends State<SupplementDiary> {
+  static const catalog = <String,List<String>>{
+'Протеин и питание': ['Сывороточный концентрат','Сывороточный изолят','Сывороточный гидролизат','Казеин','Молочный протеин','Яичный протеин','Соевый протеин','Гороховый протеин','Рисовый протеин','Конопляный протеин','Растительный протеиновый комплекс','Гейнер','Протеиновый батончик','Коллагеновые пептиды'],
+'Аминокислоты': ['BCAA','EAA','Лейцин','Изолейцин','Валин','Глютамин','Аргинин','Цитруллин','Цитруллин малат','Бета-аланин','Таурин','Глицин','Тирозин','Лизин','Триптофан','Карнитин'],
+'Креатин': ['Креатин моногидрат','Креатин гидрохлорид','Креатин цитрат','Креатин малат','Буферизованный креатин'],
+'Витамины': ['Витамин A','Витамин B1','Витамин B2','Витамин B3','Витамин B5','Витамин B6','Витамин B7','Витамин B9','Витамин B12','Витамин C','Витамин D2','Витамин D3','Витамин E','Витамин K1','Витамин K2','B-комплекс','Мультивитамины'],
+'Минералы и электролиты': ['Магний','Магний цитрат','Магний глицинат','Кальций','Цинк','Железо','Селен','Йод','Медь','Марганец','Хром','Молибден','Калий','Натрий','Фосфор','Электролитный комплекс'],
+'Жирные кислоты': ['Омега-3','EPA','DHA','Рыбий жир','Масло водорослей','Омега-6','Омега-9','Льняное масло','MCT масло'],
+'Выносливость и энергия': ['Изотоник','Углеводный гель','Мальтодекстрин','Декстроза','Циклический декстрин','Предтренировочный комплекс','Кофеин','Свекольный концентрат'],
+'Другие добавки': ['Коэнзим Q10','Глюкозамин','Хондроитин','MSM','Пробиотики','Пребиотики','Псиллиум','Пищеварительные ферменты','Лецитин','Холин','Инозитол','Лактаза'],
+  };
+  List<dynamic> entries = [];
+  List<String> own = [];
+  DateTime day = DateTime.now();
+  bool ready = false;
+  String? error;
+  String key(DateTime d) => d.toIso8601String().substring(0,10);
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final data = jsonDecode(p.getString('supplements_v1') ?? '[]') as List;
+      if (mounted) setState(() { entries = data; own = p.getStringList('supplement_custom_v1') ?? []; ready = true; error = null; });
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки'); }
+  }
+  Future<void> save() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!await p.setString('supplements_v1', jsonEncode(entries))) throw StateError('save');
+      if (!await p.setStringList('supplement_custom_v1', own)) throw StateError('save');
+      if (mounted) setState(() => error = null);
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка сохранения'); }
+  }
+  Future<void> choose() async {
+    String q = '';
+    final name = await showDialog<String>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('Каталог добавок'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(decoration: const InputDecoration(labelText: 'Поиск', prefixIcon: Icon(Icons.search)), onChanged: (v) => refresh(() => q = v.toLowerCase().trim())),
+        for (final g in {...catalog, 'Мои добавки': own}.entries)
+          if (g.value.any((v) => v.toLowerCase().contains(q))) ExpansionTile(key: ValueKey(g.key + (q.isEmpty ? 'all' : 'search')), initiallyExpanded: q.isNotEmpty, title: Text(g.key), children: [
+            for (final n in g.value.where((v) => v.toLowerCase().contains(q))) ListTile(title: Text(n), onTap: () => Navigator.pop(ctx,n)),
+          ]),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () => Navigator.pop(ctx,''), child: const Text('Своя добавка'))],
+    )));
+    if (mounted && name != null) await edit(name: name);
+  }
+  Future<void> edit({String name = '', dynamic existing}) async {
+    name = existing?['name']?.toString() ?? name;
+    String amount = existing?['amount']?.toString() ?? '';
+    String unit = existing?['unit']?.toString() ?? 'г';
+    String note = existing?['note']?.toString() ?? '';
+    String time = existing?['time']?.toString() ?? TimeOfDay.now().format(context);
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('Запись приёма'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(initialValue: name, decoration: const InputDecoration(labelText: 'Название'), onChanged: (v) => name = v, validator: (v) => (v ?? '').trim().isEmpty ? 'Введите название' : null),
+        TextFormField(initialValue: amount, decoration: const InputDecoration(labelText: 'Количество по этикетке'), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => amount = v, validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n <= 0 ? 'Введите количество' : null; }),
+        DropdownButton<String>(isExpanded: true, value: unit, items: [for (final u in ['г','мг','мкг','мл','МЕ','капсула','таблетка','порция','мерная ложка','капля']) DropdownMenuItem(value: u, child: Text(u))], onChanged: (v) { if (v != null) refresh(() => unit = v); }),
+        TextButton.icon(icon: const Icon(Icons.schedule), label: Text(time), onPressed: () async { final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.now()); if (t != null && ctx.mounted) refresh(() => time = t.format(ctx)); }),
+        TextFormField(initialValue: note, decoration: const InputDecoration(labelText: 'Бренд / примечание'), onChanged: (v) => note = v),
+      ])))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx,true); }, child: const Text('Сохранить'))],
+    )));
+    if (!mounted || ok != true) return;
+    final item = {'name':name.trim(),'amount':double.parse(amount.replaceAll(',','.')),'unit':unit,'time':time,'note':note,'date':key(day)};
+    setState(() {
+      if (existing == null) { entries.add(item); } else { entries[entries.indexOf(existing)] = item; }
+      if (!catalog.values.expand((v) => v).any((v) => v.toLowerCase() == name.trim().toLowerCase()) && !own.any((v) => v.toLowerCase() == name.trim().toLowerCase())) own.add(name.trim());
+    });
+    await save();
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) return error == null ? const CircularProgressIndicator() : TextButton(onPressed: load, child: Text(error!));
+    final daily = entries.where((e) => e['date'] == key(day)).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Спортивные добавки', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold)),
+      const Text('Дневник приёма · витамины и спортивное питание'),
+      TextButton.icon(icon: const Icon(Icons.calendar_month), label: Text(key(day)), onPressed: () async { final d = await showDatePicker(context: context, initialDate: day, firstDate: DateTime(2000), lastDate: DateTime(2100)); if (d != null && mounted) setState(() => day = d); }),
+      FilledButton.icon(onPressed: choose, icon: const Icon(Icons.add), label: const Text('Добавить приём')),
+      Text('Записей за день: ${daily.length}'),
+      for (final e in daily) Card(child: ListTile(title: Text(e['name'].toString()), subtitle: Text("${e['amount']} ${e['unit']} · ${e['time']}\n${e['note']}"), onTap: () => edit(existing:e), trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async { setState(() => entries.remove(e)); await save(); }))),
+      if (error != null) TextButton(onPressed: save, child: Text(error!)),
+      const Text('Каталог предназначен для учёта, а не для рекомендаций. Указывайте фактическую дозу по этикетке. Не превышайте назначенные дозы. Калории и КБЖУ протеина, гейнера и других продуктов записывайте отдельно в питании.'),
+    ]);
   }
 }
