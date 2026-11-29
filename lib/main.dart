@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +25,8 @@ class SportShefApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFF101010),
         colorScheme: ColorScheme.fromSeed(
           seedColor: _orange,
+          primary: _orange,
+          onPrimary: Colors.black,
           brightness: Brightness.dark,
         ),
         cardTheme: CardThemeData(
@@ -483,7 +486,7 @@ class _SportShefHomeState extends State<SportShefHome> {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           children: [
-            pages[_tab],
+            Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: pages[_tab])),
             const Padding(
               padding: EdgeInsets.all(14),
               child: Text(
@@ -596,12 +599,61 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
       entry['reps'] = int.parse(reps);
     });
   }
+  Timer? restTimer;
+  int remaining = 0;
+  int restSeconds = 60;
+  DateTime? deadline;
+  void startRest() {
+    restTimer?.cancel();
+    deadline = DateTime.now().add(Duration(seconds: restSeconds));
+    setState(() => remaining = restSeconds);
+    restTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final seconds = deadline!.difference(DateTime.now()).inSeconds + 1;
+      if (!mounted) { timer.cancel(); return; }
+      setState(() => remaining = seconds > 0 ? seconds : 0);
+      if (remaining == 0) timer.cancel();
+    });
+  }
+  @override
+  void dispose() {
+    restTimer?.cancel();
+    super.dispose();
+  }
+  Future<String?> chooseExercise() async {
+    const catalog = <String, List<String>>{
+      'Грудь': ['Жим штанги лёжа', 'Жим гантелей', 'Бабочка', 'Отжимания'],
+      'Спина': ['Подтягивания', 'Тяга верхнего блока', 'Тяга гантели', 'Горизонтальная тяга'],
+      'Ноги': ['Приседания', 'Жим ногами', 'Выпады', 'Сгибание ног', 'Подъём на носки'],
+      'Плечи': ['Жим гантелей сидя', 'Махи в стороны', 'Обратные разведения'],
+      'Бицепс': ['Подъём штанги на бицепс', 'Молотки'],
+      'Трицепс': ['Разгибание рук на блоке', 'Французский жим'],
+      'Пресс': ['Скручивания', 'Подъём ног'],
+    };
+    final result = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Каталог упражнений'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(children: [
+        for (final group in catalog.entries)
+          ExpansionTile(title: Text(group.key), children: [
+            for (final name in group.value) ListTile(title: Text(name), onTap: () => Navigator.pop(ctx, name)),
+          ]),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Своё упражнение')),
+      ],
+    ));
+    if (!mounted) return null;
+    return result == '' ? await ask('Название упражнения') : result;
+  }
   Map<String, dynamic> newSet() => {'weight': 0.0, 'reps': 10, 'done': false};
   @override
   Widget build(BuildContext context) {
     final session = sessions.isEmpty ? null : sessions[selected];
     final exercises = session == null ? <dynamic>[] : session['exercises'] as List;
     final finished = session != null && session['finished'] == true;
+    final completed = exercises.expand((e) => e['sets'] as List).where((s) => s['done'] == true).toList();
+    final totalWeight = completed.fold<double>(0, (sum, s) => sum + (s['weight'] as num).toDouble());
+    final totalReps = completed.fold<int>(0, (sum, s) => sum + (s['reps'] as num).toInt());
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('Тренировки', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold)),
       const Text('Личный дневник'),
@@ -622,6 +674,18 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
             DropdownMenuItem(value: i, child: Text("${sessions[i]['name']} · ${sessions[i]['date'].toString().substring(0, 10)}", overflow: TextOverflow.ellipsis)),
         ], onChanged: (v) { if (v != null) setState(() => selected = v); }),
         Text(finished ? 'Тренировка завершена' : 'Тренировка в процессе'),
+        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Общий вес: ${totalWeight.toStringAsFixed(totalWeight % 1 == 0 ? 0 : 2)} кг', style: const TextStyle(color: _orange, fontSize: 22, fontWeight: FontWeight.bold)),
+          Text('${completed.length} подходов · $totalReps повторений'),
+          const Text('Сумма веса выполненных подходов', style: TextStyle(color: Colors.white60)),
+        ]))),
+        if (!finished) Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Icon(Icons.timer_outlined),
+          Text('Отдых: ${remaining ~/ 60}:${(remaining % 60).toString().padLeft(2, '0')}'),
+          DropdownButton<int>(value: restSeconds, items: [for (final n in [30, 60, 90, 120]) DropdownMenuItem(value: n, child: Text('$n сек'))], onChanged: (v) { if (v != null) setState(() => restSeconds = v); }),
+          TextButton(onPressed: startRest, child: const Text('Старт')),
+          TextButton(onPressed: () { restTimer?.cancel(); setState(() => remaining = 0); }, child: const Text('Стоп')),
+        ]))),
         for (final exercise in exercises)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
             Row(children: [
@@ -632,14 +696,14 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
               Row(children: [
                 Text('${item.key + 1}'),
                 Expanded(child: TextButton(onPressed: finished ? null : () => edit(item.value), child: Text("${item.value['weight']} кг × ${item.value['reps']}"))),
-                Checkbox(value: item.value['done'] == true, onChanged: finished ? null : (v) => change(() => item.value['done'] = v ?? false)),
+                Checkbox(value: item.value['done'] == true, onChanged: finished ? null : (v) { change(() => item.value['done'] = v ?? false); if (v == true) startRest(); }),
                 if (!finished) IconButton(icon: const Icon(Icons.close), onPressed: () => change(() => (exercise['sets'] as List).removeAt(item.key))),
               ]),
             if (!finished) TextButton.icon(onPressed: () => change(() => (exercise['sets'] as List).add(newSet())), icon: const Icon(Icons.add), label: const Text('Подход')),
           ]))),
         if (!finished) ...[
           OutlinedButton.icon(icon: const Icon(Icons.add), label: const Text('Добавить упражнение'), onPressed: () async {
-            final name = await ask('Название упражнения');
+            final name = await chooseExercise();
             if (!mounted || name == null) return;
             change(() => exercises.add({'name': name, 'sets': [newSet()]}));
           }),
