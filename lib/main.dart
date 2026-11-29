@@ -1039,6 +1039,13 @@ class _NutritionDiaryState extends State<NutritionDiary> {
     await editFood(meal, null, picked);
   }
   bool isDrink(String name) => RegExp(r'вода|сок|молоко|кефир|ряженка|сливки|кофе|чай|напиток|лимонад|компот|морс|квас', caseSensitive: false).hasMatch(name);
+  String portionValue(String amount, String nutrient) {
+    final a = double.tryParse(amount.replaceAll(',', '.'));
+    final n = double.tryParse(nutrient.replaceAll(',', '.'));
+    if (a == null || n == null || !a.isFinite || !n.isFinite || a < 0 || n < 0) return '—';
+    final total = a * n / 100;
+    return total.isFinite ? total.toStringAsFixed(1) : '—';
+  }
   Future<void> editFood(String meal, [dynamic existing, List<dynamic>? preset]) async {
     String name = existing?['name']?.toString() ?? preset?[0]?.toString() ?? '';
     final values = <String>[existing?['grams']?.toString() ?? '100', for (int i = 0; i < 4; i++) existing == null ? (preset == null ? '' : preset[i+1].toString()) : existing['values'][i].toString()];
@@ -1051,8 +1058,12 @@ class _NutritionDiaryState extends State<NutritionDiary> {
         DropdownButton<String>(value: unit, items: const [DropdownMenuItem(value: 'г', child: Text('Граммы')), DropdownMenuItem(value: 'мл', child: Text('Миллилитры'))], onChanged: (v) { if (v != null) refresh(() => unit = v); }),
         Text('Укажите КБЖУ на 100 $unit с упаковки продукта.'),
         for (int i = 0; i < 5; i++) TextFormField(initialValue: values[i], decoration: InputDecoration(labelText: i == 0 ? 'Порция, $unit' : labels[i-1]),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => values[i] = v,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => refresh(() => values[i] = v),
           validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 || (i == 0 && n == 0) ? 'Введите корректное число' : null; }),
+        const SizedBox(height: 16),
+        Text('КБЖУ на порцию: ${values[0]} $unit', style: const TextStyle(fontWeight: FontWeight.bold)),
+        for (int i = 1; i < 5; i++)
+          Text('${labels[i-1]}: ${portionValue(values[0], values[i])} ${i == 1 ? 'ккал' : 'г'}'),
       ])))),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
         FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Сохранить'))],
