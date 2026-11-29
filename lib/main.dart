@@ -562,11 +562,11 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
     setState(action);
     save();
   }
-  Future<String?> ask(String title) {
-    String name = '';
+  Future<String?> ask(String title, {String initial = ''}) {
+    String name = initial;
     return showDialog<String>(context: context, builder: (ctx) => AlertDialog(
       title: Text(title),
-      content: TextField(autofocus: true, onChanged: (v) => name = v,
+      content: TextFormField(initialValue: initial, autofocus: true, onChanged: (v) => name = v,
         decoration: const InputDecoration(labelText: 'Название')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
@@ -645,6 +645,47 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
     if (!mounted) return null;
     return result == '' ? await ask('Название упражнения') : result;
   }
+  Future<void> pickDate(dynamic session) async {
+    final date = DateTime.parse(session['date'] as String);
+    final picked = await showDatePicker(context: context, initialDate: date,
+      firstDate: DateTime(2000), lastDate: DateTime(2100));
+    if (mounted && picked != null) change(() => session['date'] = picked.toIso8601String());
+  }
+  void repeatSession(dynamic session) {
+    final copy = jsonDecode(jsonEncode(session)) as Map<String, dynamic>;
+    copy['date'] = DateTime.now().toIso8601String();
+    copy['finished'] = false;
+    for (final e in copy['exercises'] as List) {
+      for (final set in e['sets'] as List) { set['done'] = false; }
+    }
+    restTimer?.cancel();
+    change(() { remaining = 0; sessions.add(copy); selected = sessions.length - 1; });
+  }
+  Future<void> removeSession(dynamic session) async {
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Удалить тренировку?'),
+      content: Text('Запись «${session['name']}» будет удалена.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить')),
+      ],
+    ));
+    if (!mounted || yes != true) return;
+    restTimer?.cancel();
+    change(() { remaining = 0; sessions.remove(session); selected = 0; });
+  }
+  Map<String, dynamic> previousSet(String name) {
+    for (final session in sessions.reversed) {
+      if (session['finished'] != true) continue;
+      for (final e in session['exercises'] as List) {
+        if (e['name'].toString().trim().toLowerCase() != name.trim().toLowerCase()) continue;
+        for (final set in (e['sets'] as List).reversed) {
+          if (set['done'] == true) return {'weight': set['weight'], 'reps': set['reps'], 'done': false};
+        }
+      }
+    }
+    return newSet();
+  }
   Map<String, dynamic> newSet() => {'weight': 0.0, 'reps': 10, 'done': false};
   @override
   Widget build(BuildContext context) {
@@ -673,6 +714,15 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
           for (int i = 0; i < sessions.length; i++)
             DropdownMenuItem(value: i, child: Text("${sessions[i]['name']} · ${sessions[i]['date'].toString().substring(0, 10)}", overflow: TextOverflow.ellipsis)),
         ], onChanged: (v) { if (v != null) setState(() => selected = v); }),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          TextButton.icon(onPressed: () => pickDate(session), icon: const Icon(Icons.calendar_today), label: const Text('Дата')),
+          TextButton.icon(onPressed: () => repeatSession(session), icon: const Icon(Icons.copy), label: const Text('Повторить')),
+          TextButton.icon(onPressed: () async {
+            final name = await ask('Переименовать тренировку', initial: session['name'] as String);
+            if (mounted && name != null) change(() => session['name'] = name);
+          }, icon: const Icon(Icons.edit), label: const Text('Название')),
+          TextButton.icon(onPressed: () => removeSession(session), icon: const Icon(Icons.delete_outline), label: const Text('Удалить')),
+        ]),
         Text(finished ? 'Тренировка завершена' : 'Тренировка в процессе'),
         Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Общий вес: ${totalWeight.toStringAsFixed(totalWeight % 1 == 0 ? 0 : 2)} кг', style: const TextStyle(color: _orange, fontSize: 22, fontWeight: FontWeight.bold)),
@@ -705,7 +755,7 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
           OutlinedButton.icon(icon: const Icon(Icons.add), label: const Text('Добавить упражнение'), onPressed: () async {
             final name = await chooseExercise();
             if (!mounted || name == null) return;
-            change(() => exercises.add({'name': name, 'sets': [newSet()]}));
+            change(() => exercises.add({'name': name, 'sets': [previousSet(name)]}));
           }),
           FilledButton(onPressed: exercises.any((e) => (e['sets'] as List).any((s) => s['done'] == true)) ? () => change(() => session['finished'] = true) : null, child: const Text('Завершить тренировку')),
         ] else TextButton(onPressed: () => change(() => session['finished'] = false), child: const Text('Редактировать')),
