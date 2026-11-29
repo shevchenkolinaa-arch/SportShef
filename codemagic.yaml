@@ -1,0 +1,30 @@
+workflows:
+  android-preview:
+    name: SportShef Android preview
+    max_build_duration: 30
+    environment:
+      flutter: stable
+    scripts:
+      - name: Generate platform files
+        script: flutter create --platforms=android,ios --org com.sportshef .
+      - name: Install dependencies
+        script: flutter pub get
+      - name: Build debug APK
+        script: flutter build apk --debug
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+  ios-preview:
+    name: SportShef iOS unsigned preview
+    max_build_duration: 30
+    environment:
+      flutter: stable
+      xcode: latest
+    scripts:
+      - name: Generate platform files
+        script: flutter create --platforms=android,ios --org com.sportshef .
+      - name: Install dependencies
+        script: flutter pub get
+      - name: Build unsigned iOS app
+        script: flutter build ios --release --no-codesign
+    artifacts:
+      - build/ios/iphoneos/*.app
