@@ -233,7 +233,7 @@ class _SportShefHomeState extends State<SportShefHome> {
               ],
             ),
           ),
-          _nutritionSummary(),
+          const NutritionDiary(summaryOnly: true),
           Row(
             children: [
               Expanded(
@@ -275,29 +275,7 @@ class _SportShefHomeState extends State<SportShefHome> {
 
   Widget _workouts() => const WorkoutDiary();
 
-  Widget _nutrition() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _header('Питание', 'Дневник питания на сегодня'),
-          _nutritionSummary(),
-          for (final meal in [
-            ('Завтрак', 'Овсянка, яйца', 540),
-            ('Обед', 'Курица, рис, овощи', 780),
-            ('Перекус', 'Творог, банан', 320),
-            ('Ужин', 'Салат', 200),
-          ])
-            _panel(
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(meal.$1),
-                subtitle: Text(meal.$2),
-                trailing: Text('${meal.$3} ккал',
-                    style: const TextStyle(color: _orange)),
-              ),
-            ),
-          _waterCard(),
-        ],
-      );
+  Widget _nutrition() => const NutritionDiary();
 
   Widget _progress() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -490,7 +468,7 @@ class _SportShefHomeState extends State<SportShefHome> {
             const Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'Питание, профиль и прогресс пока содержат демонстрационные данные.',
+                'Профиль, водный баланс и раздел прогресса пока содержат демонстрационные данные.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white38, fontSize: 11),
               ),
@@ -857,6 +835,118 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
           FilledButton(onPressed: exercises.any((e) => (e['sets'] as List).any((s) => s['done'] == true)) ? () => change(() => session['finished'] = true) : null, child: const Text('Завершить тренировку')),
         ] else TextButton(onPressed: () => change(() => session['finished'] = false), child: const Text('Редактировать')),
       ],
+    ]);
+  }
+}
+
+class NutritionDiary extends StatefulWidget {
+  const NutritionDiary({super.key, this.summaryOnly = false});
+  final bool summaryOnly;
+  @override
+  State<NutritionDiary> createState() => _NutritionDiaryState();
+}
+
+class _NutritionDiaryState extends State<NutritionDiary> {
+  List<dynamic> entries = [];
+  List<dynamic> goals = [2500, 180, 80, 260];
+  DateTime day = DateTime.now();
+  bool ready = false;
+  String? error;
+  static const labels = ['Калории, ккал', 'Белки, г', 'Жиры, г', 'Углеводы, г'];
+  static const meals = ['Завтрак', 'Обед', 'Перекус', 'Ужин'];
+  String key(DateTime d) => d.toIso8601String().substring(0, 10);
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final e = jsonDecode(p.getString('nutrition_v1') ?? '[]') as List;
+      final g = jsonDecode(p.getString('nutrition_goals_v1') ?? '[2500,180,80,260]') as List;
+      if (mounted) setState(() { entries = e; goals = g; ready = true; error = null; });
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки питания'); }
+  }
+  Future<void> save() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final a = await p.setString('nutrition_v1', jsonEncode(entries));
+      final b = await p.setString('nutrition_goals_v1', jsonEncode(goals));
+      if (!a || !b) throw StateError('save');
+      if (mounted) setState(() => error = null);
+    } catch (_) { if (mounted) setState(() => error = 'Ошибка сохранения'); }
+  }
+  double amount(dynamic e, int i) => (e['values'][i] as num).toDouble() * (e['grams'] as num).toDouble() / 100;
+  Future<void> editGoals() async {
+    final values = goals.map((v) => v.toString()).toList();
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Дневные цели КБЖУ'),
+      content: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (int i = 0; i < 4; i++) TextFormField(initialValue: values[i], decoration: InputDecoration(labelText: labels[i]),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => values[i] = v,
+          validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n <= 0 ? 'Введите число больше нуля' : null; }),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Сохранить'))],
+    ));
+    if (mounted && ok == true) { setState(() => goals = values.map((v) => double.parse(v.replaceAll(',', '.'))).toList()); await save(); }
+  }
+  Future<void> editFood(String meal, [dynamic existing]) async {
+    String name = existing?['name']?.toString() ?? '';
+    final values = <String>[existing?['grams']?.toString() ?? '100', for (int i = 0; i < 4; i++) existing == null ? '' : existing['values'][i].toString()];
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(existing == null ? 'Добавить продукт' : 'Изменить продукт'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(initialValue: name, decoration: const InputDecoration(labelText: 'Название продукта'), onChanged: (v) => name = v, validator: (v) => (v ?? '').trim().isEmpty ? 'Введите название' : null),
+        const Text('Укажите КБЖУ на 100 г с упаковки продукта.'),
+        for (int i = 0; i < 5; i++) TextFormField(initialValue: values[i], decoration: InputDecoration(labelText: i == 0 ? 'Порция, г' : labels[i-1]),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => values[i] = v,
+          validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 || (i == 0 && n == 0) ? 'Введите корректное число' : null; }),
+      ])))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Сохранить'))],
+    ));
+    if (!mounted || ok != true) return;
+    final nums = values.map((v) => double.parse(v.replaceAll(',', '.'))).toList();
+    final item = {'name': name.trim(), 'date': key(day), 'meal': meal, 'grams': nums.first, 'values': nums.sublist(1)};
+    setState(() { if (existing == null) { entries.add(item); } else { entries[entries.indexOf(existing)] = item; } });
+    await save();
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) return error == null ? const Center(child: CircularProgressIndicator()) : TextButton(onPressed: load, child: Text(error!));
+    final daily = entries.where((e) => e['date'] == key(day)).toList();
+    final totals = List.generate(4, (i) => daily.fold<double>(0, (sum, e) => sum + amount(e, i)));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(widget.summaryOnly ? 'Питание сегодня' : 'Питание', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+      if (!widget.summaryOnly) Wrap(spacing: 8, children: [
+        OutlinedButton.icon(icon: const Icon(Icons.calendar_today), label: Text(key(day)), onPressed: () async {
+          final picked = await showDatePicker(context: context, initialDate: day, firstDate: DateTime(2000), lastDate: DateTime(2100));
+          if (mounted && picked != null) setState(() => day = picked);
+        }),
+        TextButton(onPressed: editGoals, child: const Text('Цели КБЖУ')),
+      ]),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (int i = 0; i < 4; i++) ...[
+          Text('${labels[i]}: ${totals[i].toStringAsFixed(1)} / ${goals[i]}'),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(value: (totals[i] / (goals[i] as num)).clamp(0.0, 1.0).toDouble(), color: [_orange, _orange, Colors.amber, Colors.lightBlue][i]),
+          const SizedBox(height: 12),
+        ],
+      ]))),
+      if (error != null) TextButton(onPressed: save, child: Text(error!)),
+      if (!widget.summaryOnly) for (final meal in meals) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+        Row(children: [Expanded(child: Text(meal, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))), IconButton(onPressed: () => editFood(meal), icon: const Icon(Icons.add_circle_outline), tooltip: 'Добавить продукт')]),
+        for (final e in daily.where((e) => e['meal'] == meal)) ListTile(
+          title: Text(e['name'] as String),
+          subtitle: Text('${e['grams']} г · ${amount(e, 0).toStringAsFixed(1)} ккал'),
+          onTap: () => editFood(meal, e),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+            final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Удалить продукт?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить'))]));
+            if (mounted && yes == true) { setState(() => entries.remove(e)); await save(); }
+          }),
+        ),
+      ]))),
     ]);
   }
 }
