@@ -521,31 +521,49 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
     restTimer?.cancel();
     super.dispose();
   }
-  Future<String?> chooseExercise() async {
+  Future<String?> chooseExercise({bool manage = false}) async {
     const catalog = <String, List<String>>{
-      'Грудь': ['Жим штанги лёжа', 'Жим гантелей', 'Бабочка', 'Отжимания'],
-      'Спина': ['Подтягивания', 'Тяга верхнего блока', 'Тяга гантели', 'Горизонтальная тяга'],
-      'Ноги': ['Приседания', 'Жим ногами', 'Выпады', 'Сгибание ног', 'Подъём на носки'],
-      'Плечи': ['Жим гантелей сидя', 'Махи в стороны', 'Обратные разведения'],
-      'Бицепс': ['Подъём штанги на бицепс', 'Молотки'],
-      'Трицепс': ['Разгибание рук на блоке', 'Французский жим'],
-      'Пресс': ['Скручивания', 'Подъём ног'],
+      'Грудь': ['Жим штанги лёжа', 'Жим гантелей', 'Бабочка', 'Отжимания', 'Жим штанги на наклонной скамье', 'Жим гантелей на наклонной скамье', 'Жим штанги под отрицательным углом', 'Жим гантелей под отрицательным углом', 'Жим в Смите лёжа', 'Жим в Смите на наклонной', 'Жим в грудном тренажёре', 'Разведение гантелей лёжа', 'Разведение гантелей на наклонной', 'Кроссовер сверху вниз', 'Кроссовер снизу вверх', 'Кроссовер горизонтальный', 'Отжимания на брусьях с наклоном', 'Отжимания широким хватом', 'Отжимания с ногами на возвышении', 'Жим гантелей нейтральным хватом', 'Жим с резинкой', 'Пуловер с гантелью'],
+      'Спина': ['Подтягивания', 'Тяга верхнего блока', 'Тяга гантели', 'Горизонтальная тяга', 'Подтягивания нейтральным хватом', 'Подтягивания обратным хватом', 'Подтягивания в гравитроне', 'Тяга штанги в наклоне', 'Тяга штанги обратным хватом', 'Тяга Т-грифа', 'Тяга Пендли', 'Тяга гантелей с упором грудью', 'Тяга верхнего блока узким хватом', 'Тяга верхнего блока одной рукой', 'Тяга нижнего блока одной рукой', 'Тяга прямыми руками на блоке', 'Пуловер в тренажёре', 'Австралийские подтягивания', 'Тяга резинки к поясу', 'Становая тяга', 'Гиперэкстензия', 'Тяга гири в наклоне'],
+      'Ноги': ['Приседания', 'Жим ногами', 'Выпады', 'Сгибание ног', 'Подъём на носки', 'Фронтальные приседания', 'Гоблет-приседания', 'Приседания в Смите', 'Гакк-приседания', 'Приседания с поясом', 'Болгарские выпады', 'Выпады назад', 'Выпады в сторону', 'Ходьба выпадами', 'Разгибание ног в тренажёре', 'Жим ногами одной ногой', 'Зашагивания на платформу', 'Приседания на одной ноге', 'Сгибание ног сидя', 'Сгибание ног лёжа', 'Румынская тяга', 'Румынская тяга на одной ноге', 'Нордические сгибания', 'Сведение ног в тренажёре', 'Подъём на носки сидя', 'Подъём на носки в жиме ногами', 'Подъём носков на себя'],
+      'Ягодицы': ['Ягодичный мост', 'Хип-траст со штангой', 'Хип-траст в Смите', 'Ягодичный мост одной ногой', 'Отведение ноги назад в кроссовере', 'Отведение ноги в сторону в кроссовере', 'Разведение ног в тренажёре', 'Махи ногой назад с резинкой', 'Боковые шаги с резинкой', 'Приседания сумо', 'Становая тяга сумо', 'Обратная гиперэкстензия', 'Лягушачий мост', 'Отведение бедра лёжа'],
+      'Плечи': ['Жим гантелей сидя', 'Махи в стороны', 'Обратные разведения', 'Армейский жим', 'Жим штанги сидя', 'Жим Арнольда', 'Жим в тренажёре', 'Жим гири одной рукой', 'Жим в Смите сидя', 'Махи в стороны на блоке', 'Махи в стороны с резинкой', 'Подъём гантелей перед собой', 'Подъём диска перед собой', 'Обратная бабочка', 'Тяга каната к лицу', 'Разведение на заднюю дельту в кроссовере', 'Жим лэндмайн', 'Отжимания уголком'],
+      'Бицепс': ['Подъём штанги на бицепс', 'Молотки', 'Подъём EZ-штанги', 'Подъём гантелей стоя', 'Подъём гантелей сидя', 'Подъём гантелей на наклонной скамье', 'Сгибание на скамье Скотта', 'Сгибание на блоке', 'Сгибание с канатом', 'Концентрированный подъём', 'Сгибание Зоттмана', 'Паучьи сгибания', 'Сгибание с резинкой', 'Сгибание в тренажёре'],
+      'Трицепс': ['Разгибание рук на блоке', 'Французский жим', 'Жим узким хватом', 'Разгибание с канатом', 'Разгибание обратным хватом', 'Разгибание одной рукой на блоке', 'Разгибание над головой на блоке', 'Разгибание гантели над головой', 'Разгибание гантели в наклоне', 'Французский жим EZ-штанги', 'Отжимания на брусьях', 'Алмазные отжимания', 'Разгибание с резинкой', 'Разгибание в тренажёре'],
+      'Пресс': ['Скручивания', 'Подъём ног', 'Обратные скручивания', 'Скручивания на блоке', 'Скручивания в тренажёре', 'Подъём коленей в висе', 'Подъём ног в висе', 'Подъём коленей в упоре', 'Велосипед', 'Русские повороты', 'Паллоф-пресс', 'Дровосек на блоке', 'Ролик для пресса', 'Мёртвый жук', 'Складка', 'Касания пяток'],
+      'Трапеции и предплечья': ['Шраги со штангой', 'Шраги с гантелями', 'Шраги на блоке', 'Шраги с гирями', 'Сгибание кистей', 'Разгибание кистей', 'Обратное сгибание рук со штангой', 'Сгибание кистей с гантелью', 'Сжимание эспандера', 'Удержание дисков пальцами', 'Вращение предплечья с гантелью'],
+      'Функциональные упражнения': ['Трастеры с гантелями', 'Махи гирей', 'Взятие гири на грудь', 'Турецкий подъём', 'Бёрпи', 'Запрыгивания на тумбу', 'Приседания с выпрыгиванием', 'Альпинист', 'Медвежья ходьба', 'Броски медицинбола', 'Толчок гантелей', 'Рывок гири'],
     };
-    final result = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Каталог упражнений'),
-      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(children: [
-        for (final group in catalog.entries)
-          ExpansionTile(title: Text(group.key), children: [
-            for (final name in group.value) ListTile(title: Text(name), onTap: () => Navigator.pop(ctx, name)),
+    final prefs = await SharedPreferences.getInstance();
+    final own = prefs.getStringList('custom_exercises_v1') ?? <String>[];
+    if (!mounted) return null;
+    String query = '', newName = '';
+    String normalize(String v) => v.toLowerCase().replaceAll('ё', 'е').trim();
+    bool matches(String v) => normalize(query).split(RegExp(r'\s+')).every((w) => normalize(v).contains(w));
+    return showDialog<String>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: Text(manage ? 'Мои упражнения' : 'Каталог упражнений'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(decoration: const InputDecoration(labelText: 'Поиск упражнения', prefixIcon: Icon(Icons.search)), onChanged: (v) => refresh(() => query = v)),
+        ExpansionTile(initiallyExpanded: true, title: Text('Мои упражнения (${own.length})'), children: [
+          TextField(decoration: const InputDecoration(labelText: 'Название своего упражнения'), onChanged: (v) => newName = v),
+          FilledButton(onPressed: () async {
+            final name = newName.trim();
+            if (name.isEmpty || own.any((v) => normalize(v) == normalize(name))) return;
+            final next = [...own, name];
+            if (await prefs.setStringList('custom_exercises_v1', next) && ctx.mounted) refresh(() { own.add(name); });
+          }, child: const Text('Сохранить своё упражнение')),
+          for (final name in own.where(matches)) ListTile(title: Text(name), onTap: manage ? null : () => Navigator.pop(ctx, name), trailing: IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Удалить из каталога', onPressed: () async {
+            final next = own.where((v) => v != name).toList();
+            if (await prefs.setStringList('custom_exercises_v1', next) && ctx.mounted) refresh(() => own.remove(name));
+          })),
+        ]),
+        if (!manage) for (final group in catalog.entries)
+          if (group.value.any(matches)) ExpansionTile(key: ValueKey(group.key + (query.isEmpty ? 'all' : 'search')), initiallyExpanded: query.isNotEmpty, title: Text('${group.key} (${group.value.where(matches).length})'), children: [
+            for (final name in group.value.where(matches)) ListTile(title: Text(name), onTap: () => Navigator.pop(ctx, name)),
           ]),
       ]))),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
-        TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Своё упражнение')),
-      ],
-    ));
-    if (!mounted) return null;
-    return result == '' ? await ask('Название упражнения') : result;
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть'))],
+    )));
   }
   Future<void> weeklyPlan() async {
     const days = ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -690,6 +708,7 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
     final totalWeight = completed.fold<double>(0, (sum, s) => sum + (s['weight'] as num).toDouble());
     final totalReps = completed.fold<int>(0, (sum, s) => sum + (s['reps'] as num).toInt());
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      OutlinedButton.icon(onPressed: () => chooseExercise(manage: true), icon: const Icon(Icons.fitness_center), label: const Text('Мои упражнения')),
       const Text('Тренировки', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold)),
       const Text('Личный дневник'),
       if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
