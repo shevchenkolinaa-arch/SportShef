@@ -645,6 +645,98 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
     if (!mounted) return null;
     return result == '' ? await ask('Название упражнения') : result;
   }
+  Future<void> weeklyPlan() async {
+    const days = ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
+    final now = DateTime.now();
+    final monday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+    final choices = <int, int>{};
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('Программа на неделю'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(children: [
+        const Text('Выберите тренировку из дневника для каждого дня текущей недели.'),
+        for (int d = 0; d < 7; d++) ...[
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerLeft, child: Text(days[d])),
+          DropdownButton<int>(isExpanded: true, value: choices[d] ?? -1, items: [
+            const DropdownMenuItem(value: -1, child: Text('Отдых')),
+            for (int i = 0; i < sessions.length; i++) DropdownMenuItem(value: i, child: Text(sessions[i]['name'] as String, overflow: TextOverflow.ellipsis)),
+          ], onChanged: (v) => refresh(() => choices[d] = v ?? -1)),
+        ],
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        FilledButton(onPressed: choices.values.any((v) => v >= 0) ? () => Navigator.pop(ctx, true) : null, child: const Text('Добавить в дневник')),
+      ],
+    )));
+    if (!mounted || ok != true) return;
+    final copies = <dynamic>[];
+    for (final entry in choices.entries) {
+      if (entry.value < 0) continue;
+      final copy = jsonDecode(jsonEncode(sessions[entry.value])) as Map<String, dynamic>;
+      copy['date'] = monday.add(Duration(days: entry.key)).toIso8601String();
+      copy['finished'] = false;
+      for (final e in copy['exercises'] as List) {
+        for (final set in e['sets'] as List) { set['done'] = false; }
+      }
+      copies.add(copy);
+    }
+    change(() { sessions.addAll(copies); selected = sessions.length - 1; });
+  }
+
+  Future<void> calendar() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(context: context, initialDate: now,
+      firstDate: DateTime(2000), lastDate: DateTime(2100));
+    if (!mounted || picked == null) return;
+    final matches = <int>[for (int i = 0; i < sessions.length; i++)
+      if (DateUtils.isSameDay(DateTime.tryParse(sessions[i]['date'].toString()), picked)) i];
+    final choice = await showDialog<int>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('${picked.day}.${picked.month}.${picked.year}'),
+      content: SizedBox(width: 400, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (matches.isEmpty) const Text('На этот день нет тренировок'),
+        for (final i in matches) ListTile(title: Text(sessions[i]['name'] as String),
+          subtitle: Text(sessions[i]['finished'] == true ? 'Завершена' : 'Не завершена'),
+          onTap: () => Navigator.pop(ctx, i)),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, -1), child: const Text('Новая тренировка'))],
+    ));
+    if (!mounted || choice == null) return;
+    if (choice >= 0) { setState(() => selected = choice); return; }
+    final name = await ask('Новая тренировка');
+    if (!mounted || name == null) return;
+    change(() { sessions.add({'name': name, 'date': picked.toIso8601String(), 'finished': false, 'exercises': <dynamic>[]}); selected = sessions.length - 1; });
+  }
+
+  Widget statistics() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final records = <String, double>{};
+    final finished = sessions.where((s) => s['finished'] == true).toList();
+    for (final session in finished) {
+      for (final e in session['exercises'] as List) {
+        final name = e['name'].toString().trim().toLowerCase();
+        for (final set in e['sets'] as List) {
+          if (set['done'] != true) continue;
+          final weight = (set['weight'] as num).toDouble();
+          if (weight > (records[name] ?? -1)) records[name] = weight;
+        }
+      }
+    }
+    int count(DateTime from) => finished.where((s) {
+      final date = DateTime.parse(s['date'] as String);
+      return !date.isBefore(from) && date.isBefore(today.add(const Duration(days: 1)));
+    }).length;
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Статистика', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      Text('Неделя: ${count(today.subtract(Duration(days: today.weekday - 1)))} · Месяц: ${count(DateTime(now.year, now.month))} · Год: ${count(DateTime(now.year))}'),
+      const SizedBox(height: 8),
+      const Text('Личные рекорды · максимальный вес подхода'),
+      if (records.isEmpty) const Text('Пока нет завершённых подходов'),
+      for (final e in records.entries) Text('${e.key}: ${e.value} кг'),
+    ])));
+  }
+
   Future<void> pickDate(dynamic session) async {
     final date = DateTime.parse(session['date'] as String);
     final picked = await showDatePicker(context: context, initialDate: date,
@@ -709,6 +801,11 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
           selected = sessions.length - 1;
         });
       }),
+      if (ready) Wrap(spacing: 8, children: [
+        OutlinedButton.icon(onPressed: calendar, icon: const Icon(Icons.calendar_month), label: const Text('Календарь')),
+        OutlinedButton.icon(onPressed: sessions.isEmpty ? null : weeklyPlan, icon: const Icon(Icons.view_week), label: const Text('План недели')),
+      ]),
+      if (ready) statistics(),
       if (session != null) ...[
         DropdownButton<int>(isExpanded: true, value: selected, items: [
           for (int i = 0; i < sessions.length; i++)
