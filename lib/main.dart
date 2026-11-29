@@ -853,6 +853,79 @@ class _NutritionDiaryState extends State<NutritionDiary> {
   bool ready = false;
   String? error;
   static const labels = ['Калории, ккал', 'Белки, г', 'Жиры, г', 'Углеводы, г'];
+  static const foods = <List<dynamic>>[
+    ['Куриная грудка сырая', 120, 22.5, 2.6, 0],
+    ['Куриная грудка готовая', 165, 31, 3.6, 0],
+    ['Индейка грудка сырая', 114, 23.7, 1.5, 0],
+    ['Говядина постная сырая', 137, 21, 5, 0],
+    ['Свинина вырезка сырая', 120, 22, 3, 0],
+    ['Лосось сырой', 208, 20, 13, 0],
+    ['Треска сырая', 82, 18, 0.7, 0],
+    ['Тунец в собственном соку', 116, 26, 1, 0],
+    ['Креветки варёные', 99, 24, 0.3, 0.2],
+    ['Яйцо варёное', 155, 12.6, 10.6, 1.1],
+    ['Яичный белок', 52, 10.9, 0.2, 0.7],
+    ['Молоко 2.5%', 52, 3, 2.5, 4.7],
+    ['Кефир 1%', 40, 3, 1, 4],
+    ['Творог 5%', 121, 17, 5, 1.8],
+    ['Творог обезжиренный', 80, 16, 0.5, 3],
+    ['Йогурт натуральный', 61, 3.5, 3.3, 4.7],
+    ['Сметана 20%', 206, 2.5, 20, 3.4],
+    ['Сыр чеддер', 403, 25, 33, 1.3],
+    ['Масло сливочное', 717, 0.9, 81, 0.1],
+    ['Рис сухой', 365, 7.1, 0.7, 80],
+    ['Рис варёный', 130, 2.7, 0.3, 28.2],
+    ['Гречка сухая', 343, 13.3, 3.4, 71.5],
+    ['Гречка варёная', 92, 3.4, 0.6, 19.9],
+    ['Овсяные хлопья сухие', 379, 13.2, 6.5, 67.7],
+    ['Макароны сухие', 371, 13, 1.5, 75],
+    ['Макароны варёные', 158, 5.8, 0.9, 30.9],
+    ['Чечевица варёная', 116, 9, 0.4, 20],
+    ['Нут варёный', 164, 8.9, 2.6, 27.4],
+    ['Фасоль варёная', 127, 8.7, 0.5, 22.8],
+    ['Картофель варёный', 87, 1.9, 0.1, 20.1],
+    ['Картофель сырой', 77, 2, 0.1, 17],
+    ['Морковь', 41, 0.9, 0.2, 9.6],
+    ['Огурец', 15, 0.7, 0.1, 3.6],
+    ['Помидор', 18, 0.9, 0.2, 3.9],
+    ['Капуста белокочанная', 25, 1.3, 0.1, 5.8],
+    ['Брокколи', 34, 2.8, 0.4, 6.6],
+    ['Цветная капуста', 25, 1.9, 0.3, 5],
+    ['Перец сладкий', 31, 1, 0.3, 6],
+    ['Лук репчатый', 40, 1.1, 0.1, 9.3],
+    ['Шпинат', 23, 2.9, 0.4, 3.6],
+    ['Кабачок', 17, 1.2, 0.3, 3.1],
+    ['Свёкла', 43, 1.6, 0.2, 9.6],
+    ['Яблоко', 52, 0.3, 0.2, 13.8],
+    ['Банан', 89, 1.1, 0.3, 22.8],
+    ['Апельсин', 47, 0.9, 0.1, 11.8],
+    ['Груша', 57, 0.4, 0.1, 15.2],
+    ['Виноград', 69, 0.7, 0.2, 18.1],
+    ['Клубника', 32, 0.7, 0.3, 7.7],
+    ['Черника', 57, 0.7, 0.3, 14.5],
+    ['Малина', 52, 1.2, 0.7, 11.9],
+    ['Авокадо', 160, 2, 14.7, 8.5],
+    ['Киви', 61, 1.1, 0.5, 14.7],
+    ['Арбуз', 30, 0.6, 0.2, 7.6],
+    ['Хлеб белый', 265, 9, 3.2, 49],
+    ['Хлеб ржаной', 259, 8.5, 3.3, 48],
+    ['Миндаль', 579, 21, 50, 22],
+    ['Грецкий орех', 654, 15, 65, 14],
+    ['Арахис', 567, 26, 49, 16],
+    ['Кешью', 553, 18, 44, 30],
+    ['Семечки подсолнечника', 584, 21, 51, 20],
+    ['Оливковое масло', 884, 0, 100, 0],
+    ['Подсолнечное масло', 884, 0, 100, 0],
+    ['Мёд', 304, 0.3, 0, 82.4],
+    ['Сахар', 387, 0, 0, 100],
+    ['Шоколад тёмный', 598, 7.8, 42.6, 45.9],
+    ['Кофе без сахара', 1, 0.1, 0, 0],
+    ['Чай без сахара', 1, 0, 0, 0],
+    ['Вода', 0, 0, 0, 0],
+    ['Апельсиновый сок', 45, 0.7, 0.2, 10.4],
+    ['Шампиньоны', 22, 3.1, 0.3, 3.3],
+  ];
+  Set<String> favorites = {};
   static const meals = ['Завтрак', 'Обед', 'Перекус', 'Ужин'];
   String key(DateTime d) => d.toIso8601String().substring(0, 10);
   @override
@@ -862,7 +935,7 @@ class _NutritionDiaryState extends State<NutritionDiary> {
       final p = await SharedPreferences.getInstance();
       final e = jsonDecode(p.getString('nutrition_v1') ?? '[]') as List;
       final g = jsonDecode(p.getString('nutrition_goals_v1') ?? '[2500,180,80,260]') as List;
-      if (mounted) setState(() { entries = e; goals = g; ready = true; error = null; });
+      if (mounted) setState(() { entries = e; goals = g; favorites = (p.getStringList('nutrition_favorites_v1') ?? []).toSet(); ready = true; error = null; });
     } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки питания'); }
   }
   Future<void> save() async {
@@ -870,7 +943,8 @@ class _NutritionDiaryState extends State<NutritionDiary> {
       final p = await SharedPreferences.getInstance();
       final a = await p.setString('nutrition_v1', jsonEncode(entries));
       final b = await p.setString('nutrition_goals_v1', jsonEncode(goals));
-      if (!a || !b) throw StateError('save');
+      final c = await p.setStringList('nutrition_favorites_v1', favorites.toList());
+      if (!a || !b || !c) throw StateError('save');
       if (mounted) setState(() => error = null);
     } catch (_) { if (mounted) setState(() => error = 'Ошибка сохранения'); }
   }
@@ -890,9 +964,46 @@ class _NutritionDiaryState extends State<NutritionDiary> {
     ));
     if (mounted && ok == true) { setState(() => goals = values.map((v) => double.parse(v.replaceAll(',', '.'))).toList()); await save(); }
   }
-  Future<void> editFood(String meal, [dynamic existing]) async {
-    String name = existing?['name']?.toString() ?? '';
-    final values = <String>[existing?['grams']?.toString() ?? '100', for (int i = 0; i < 4; i++) existing == null ? '' : existing['values'][i].toString()];
+  Future<void> chooseFood(String meal) async {
+    String query = '';
+    int mode = 0;
+    final recent = <List<dynamic>>[];
+    final seen = <String>{};
+    for (final e in entries.reversed) {
+      final name = e['name'] as String;
+      if (seen.add(name)) recent.add([name, ...e['values'] as List]);
+    }
+    final all = <List<dynamic>>[...foods, ...recent.where((r) => !foods.any((f) => f[0] == r[0]))];
+    final picked = await showDialog<List<dynamic>>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+      final source = mode == 2 ? recent : mode == 1 ? all.where((f) => favorites.contains(f[0])) : all;
+      final visible = source.where((f) => f[0].toString().toLowerCase().replaceAll('ё','е').contains(query.toLowerCase().replaceAll('ё','е'))).toList();
+      return AlertDialog(title: const Text('Каталог продуктов'),
+        content: SizedBox(width: 480, height: 420, child: Column(children: [
+          TextField(autofocus: true, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Поиск продукта'), onChanged: (v) => refresh(() => query = v)),
+          Wrap(spacing: 6, children: [
+            for (int i = 0; i < 3; i++) ChoiceChip(label: Text(['Все','Избранное','Недавние'][i]), selected: mode == i, onSelected: (_) => refresh(() => mode = i)),
+          ]),
+          const Text('Ориентировочные КБЖУ на 100 г', style: TextStyle(color: Colors.white60)),
+          Expanded(child: ListView(children: [
+            if (visible.isEmpty) const Text('Продукты не найдены'),
+            for (final f in visible) ListTile(title: Text(f[0] as String),
+              subtitle: Text('${f[1]} ккал · Б ${f[2]} · Ж ${f[3]} · У ${f[4]}'),
+              onTap: () => Navigator.pop(ctx, f),
+              trailing: IconButton(icon: Icon(favorites.contains(f[0]) ? Icons.star : Icons.star_border, color: _orange), onPressed: () {
+                refresh(() { if (!favorites.add(f[0] as String)) favorites.remove(f[0]); });
+                save();
+              })),
+          ])),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>[]), child: const Text('Свой продукт'))]);
+    }));
+    if (!mounted || picked == null) return;
+    if (picked.isEmpty) { await editFood(meal); return; }
+    await editFood(meal, null, picked);
+  }
+  Future<void> editFood(String meal, [dynamic existing, List<dynamic>? preset]) async {
+    String name = existing?['name']?.toString() ?? preset?[0]?.toString() ?? '';
+    final values = <String>[existing?['grams']?.toString() ?? '100', for (int i = 0; i < 4; i++) existing == null ? (preset == null ? '' : preset[i+1].toString()) : existing['values'][i].toString()];
     final form = GlobalKey<FormState>();
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: Text(existing == null ? 'Добавить продукт' : 'Изменить продукт'),
@@ -936,7 +1047,7 @@ class _NutritionDiaryState extends State<NutritionDiary> {
       ]))),
       if (error != null) TextButton(onPressed: save, child: Text(error!)),
       if (!widget.summaryOnly) for (final meal in meals) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-        Row(children: [Expanded(child: Text(meal, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))), IconButton(onPressed: () => editFood(meal), icon: const Icon(Icons.add_circle_outline), tooltip: 'Добавить продукт')]),
+        Row(children: [Expanded(child: Text(meal, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))), IconButton(onPressed: () => chooseFood(meal), icon: const Icon(Icons.add_circle_outline), tooltip: 'Добавить продукт')]),
         for (final e in daily.where((e) => e['meal'] == meal)) ListTile(
           title: Text(e['name'] as String),
           subtitle: Text('${e['grams']} г · ${amount(e, 0).toStringAsFixed(1)} ккал'),
