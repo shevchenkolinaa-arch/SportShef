@@ -408,6 +408,86 @@ class _SportShefHomeState extends State<SportShefHome> {
         ],
       );
 
+  final _musicSearch = TextEditingController();
+  final _favorites = <String>{};
+  String _musicQuery = '';
+  String _selectedPlaylist = '';
+
+  @override
+  void dispose() {
+    _musicSearch.dispose();
+    super.dispose();
+  }
+
+  Widget _music() {
+    const playlists = [
+      ('Силовая тренировка', 'Энергичный ритм', Icons.fitness_center),
+      ('Кардио и бег', 'Движение без остановки', Icons.directions_run),
+      ('Разминка', 'Подготовка к тренировке', Icons.bolt),
+      ('Восстановление', 'Спокойный ритм', Icons.spa),
+    ];
+    final visible = playlists.where((p) =>
+        p.$1.toLowerCase().contains(_musicQuery.toLowerCase()));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _header('Музыка', 'Твой ритм. Твоя тренировка.'),
+        TextField(
+          controller: _musicSearch,
+          onChanged: (value) => setState(() => _musicQuery = value),
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            hintText: 'Поиск подборок',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _panel(child: const Text(
+          'Музыкальный каталог пока не подключён. '
+          'Воспроизведение недоступно до подключения лицензированного источника.',
+        )),
+        const Text('Подборки для тренировок',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        for (final p in visible)
+          _panel(child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(p.$3, color: _orange, size: 32),
+            title: Text(p.$1),
+            subtitle: Text(p.$2),
+            selected: _selectedPlaylist == p.$1,
+            onTap: () => setState(() => _selectedPlaylist = p.$1),
+            trailing: IconButton(
+              tooltip: 'Избранное',
+              icon: Icon(_favorites.contains(p.$1)
+                  ? Icons.favorite : Icons.favorite_border, color: _orange),
+              onPressed: () => setState(() {
+                if (!_favorites.add(p.$1)) _favorites.remove(p.$1);
+              }),
+            ),
+          )),
+        if (visible.isEmpty) const Text('Подборки не найдены'),
+        const SizedBox(height: 12),
+        _panel(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Плеер · макет'),
+            Text(_selectedPlaylist.isEmpty ? 'Выберите подборку' : _selectedPlaylist),
+            const LinearProgressIndicator(value: 0),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(onPressed: null, icon: Icon(Icons.skip_previous)),
+                IconButton(onPressed: null, icon: Icon(Icons.play_circle, size: 40)),
+                IconButton(onPressed: null, icon: Icon(Icons.skip_next)),
+              ],
+            ),
+          ],
+        )),
+      ],
+    );
+  }
+
   Widget _profile() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -461,6 +541,7 @@ class _SportShefHomeState extends State<SportShefHome> {
       _nutrition(),
       _progress(),
       _profile(),
+      _music(),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -506,6 +587,7 @@ class _SportShefHomeState extends State<SportShefHome> {
               icon: Icon(Icons.show_chart_outlined), label: 'Прогресс'),
           NavigationDestination(
               icon: Icon(Icons.person_outline), label: 'Профиль'),
+          NavigationDestination(icon: Icon(Icons.music_note), label: 'Музыка'),
         ],
       ),
     );
