@@ -28,3 +28,19 @@ workflows:
         script: flutter build ios --release --no-codesign
     artifacts:
       - build/ios/iphoneos/*.app
+  web-preview:
+    name: SportShef Web preview
+    max_build_duration: 30
+    environment:
+      flutter: stable
+    scripts:
+      - name: Generate web platform
+        script: flutter create --platforms=web --org com.sportshef .
+      - name: Install dependencies
+        script: flutter pub get
+      - name: Build web preview
+        script: flutter build web --release
+      - name: Package web preview
+        script: cd build/web && zip -qr ../../sportshef-web.zip .
+    artifacts:
+      - sportshef-web.zip
