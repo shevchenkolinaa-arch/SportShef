@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 
 void main() {
@@ -58,16 +60,8 @@ class SportShefHome extends StatefulWidget {
 class _SportShefHomeState extends State<SportShefHome> {
   int _tab = 0;
   int _water = 1250;
-  bool _workoutStarted = false;
-  final _sets = [
-    WorkoutSet(weight: 60, reps: 12),
-    WorkoutSet(weight: 70, reps: 10),
-    WorkoutSet(weight: 70, reps: 10),
-  ];
-
   void _startWorkout() {
     setState(() {
-      _workoutStarted = true;
       _tab = 1;
     });
   }
@@ -220,10 +214,10 @@ class _SportShefHomeState extends State<SportShefHome> {
                 const Text('ТРЕНИРОВКА СЕГОДНЯ',
                     style: TextStyle(fontSize: 11, letterSpacing: 1)),
                 const SizedBox(height: 13),
-                const Text('Грудь и трицепс',
+                const Text('Личный дневник',
                     style: TextStyle(
                         fontSize: 25, fontWeight: FontWeight.w800)),
-                const Text('6 упражнений · 60 минут'),
+                const Text('Создай свою тренировку'),
                 const SizedBox(height: 17),
                 FilledButton(
                   onPressed: _startWorkout,
@@ -276,77 +270,7 @@ class _SportShefHomeState extends State<SportShefHome> {
         ],
       );
 
-  Widget _workouts() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _header('Тренировки', 'Твоя программа · День 1'),
-          _panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Грудь и трицепс',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 18)),
-                const SizedBox(height: 7),
-                Text(_workoutStarted
-                    ? 'Тренировка начата'
-                    : 'Запланированная тренировка'),
-                const SizedBox(height: 19),
-                const Text('Жим штанги лёжа',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 13),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Подход'),
-                    Text('Вес'),
-                    Text('Повторы'),
-                    Text('Готово'),
-                  ],
-                ),
-                for (int i = 0; i < _sets.length; i++)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('${i + 1}'),
-                      Text('${_sets[i].weight.toInt()} кг'),
-                      Text('${_sets[i].reps}'),
-                      Checkbox(
-                        value: _sets[i].completed,
-                        activeColor: _orange,
-                        onChanged: (value) =>
-                            setState(() => _sets[i].completed = value ?? false),
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: 7),
-                LinearProgressIndicator(
-                  value: _sets.where((set) => set.completed).length /
-                      _sets.length,
-                  color: _orange,
-                  backgroundColor: Colors.white12,
-                  minHeight: 6,
-                ),
-              ],
-            ),
-          ),
-          _panel(
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Следующие упражнения',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                SizedBox(height: 14),
-                Text('Жим гантелей на наклонной скамье'),
-                Divider(),
-                Text('Разведение гантелей'),
-                Divider(),
-                Text('Разгибание рук на блоке'),
-              ],
-            ),
-          ),
-        ],
-      );
+  Widget _workouts() => const WorkoutDiary();
 
   Widget _nutrition() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -563,7 +487,7 @@ class _SportShefHomeState extends State<SportShefHome> {
             const Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'Демо-версия: показатели не являются реальными данными.',
+                'Питание, профиль и прогресс пока содержат демонстрационные данные.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white38, fontSize: 11),
               ),
@@ -591,5 +515,137 @@ class _SportShefHomeState extends State<SportShefHome> {
         ],
       ),
     );
+  }
+}
+
+class WorkoutDiary extends StatefulWidget {
+  const WorkoutDiary({super.key});
+  @override
+  State<WorkoutDiary> createState() => _WorkoutDiaryState();
+}
+
+class _WorkoutDiaryState extends State<WorkoutDiary> {
+  List<dynamic> sessions = [];
+  int selected = 0;
+  bool ready = false;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+  Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final data = jsonDecode(prefs.getString('diary_v1') ?? '[]') as List;
+      if (!mounted) return;
+      setState(() { sessions = data; ready = true; error = null; });
+    } catch (_) {
+      if (mounted) setState(() => error = 'Ошибка загрузки дневника');
+    }
+  }
+  Future<void> save() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('diary_v1', jsonEncode(sessions))) {
+        throw StateError('save');
+      }
+      if (mounted && error != null) setState(() => error = null);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Ошибка сохранения. Повторите попытку.');
+    }
+  }
+  void change(VoidCallback action) {
+    setState(action);
+    save();
+  }
+  Future<String?> ask(String title) {
+    String name = '';
+    return showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(autofocus: true, onChanged: (v) => name = v,
+        decoration: const InputDecoration(labelText: 'Название')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        FilledButton(onPressed: () { if (name.trim().isNotEmpty) Navigator.pop(ctx, name.trim()); }, child: const Text('Добавить')),
+      ],
+    ));
+  }
+  Future<void> edit(dynamic entry) async {
+    String weight = entry['weight'].toString();
+    String reps = entry['reps'].toString();
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Подход'),
+      content: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(initialValue: weight, onChanged: (v) => weight = v,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Вес, кг'),
+          validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 ? 'Введите вес от 0' : null; }),
+        TextFormField(initialValue: reps, onChanged: (v) => reps = v,
+          keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Повторения'),
+          validator: (v) => (int.tryParse(v ?? '') ?? 0) < 1 ? 'Введите число больше 0' : null),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Сохранить')),
+      ],
+    ));
+    if (mounted && ok == true) change(() {
+      entry['weight'] = double.parse(weight.replaceAll(',', '.'));
+      entry['reps'] = int.parse(reps);
+    });
+  }
+  Map<String, dynamic> newSet() => {'weight': 0.0, 'reps': 10, 'done': false};
+  @override
+  Widget build(BuildContext context) {
+    final session = sessions.isEmpty ? null : sessions[selected];
+    final exercises = session == null ? <dynamic>[] : session['exercises'] as List;
+    final finished = session != null && session['finished'] == true;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Тренировки', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold)),
+      const Text('Личный дневник'),
+      if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+      if (error != null) TextButton(onPressed: ready ? save : load, child: const Text('Повторить')),
+      if (!ready && error == null) const CircularProgressIndicator(),
+      if (ready) FilledButton.icon(icon: const Icon(Icons.add), label: const Text('Новая тренировка'), onPressed: () async {
+        final name = await ask('Новая тренировка');
+        if (!mounted || name == null) return;
+        change(() {
+          sessions.add({'name': name, 'date': DateTime.now().toIso8601String(), 'finished': false, 'exercises': <dynamic>[]});
+          selected = sessions.length - 1;
+        });
+      }),
+      if (session != null) ...[
+        DropdownButton<int>(isExpanded: true, value: selected, items: [
+          for (int i = 0; i < sessions.length; i++)
+            DropdownMenuItem(value: i, child: Text("${sessions[i]['name']} · ${sessions[i]['date'].toString().substring(0, 10)}", overflow: TextOverflow.ellipsis)),
+        ], onChanged: (v) { if (v != null) setState(() => selected = v); }),
+        Text(finished ? 'Тренировка завершена' : 'Тренировка в процессе'),
+        for (final exercise in exercises)
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+            Row(children: [
+              Expanded(child: Text(exercise['name'] as String, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+              if (!finished) IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => change(() => exercises.remove(exercise))),
+            ]),
+            for (final item in (exercise['sets'] as List).asMap().entries)
+              Row(children: [
+                Text('${item.key + 1}'),
+                Expanded(child: TextButton(onPressed: finished ? null : () => edit(item.value), child: Text("${item.value['weight']} кг × ${item.value['reps']}"))),
+                Checkbox(value: item.value['done'] == true, onChanged: finished ? null : (v) => change(() => item.value['done'] = v ?? false)),
+                if (!finished) IconButton(icon: const Icon(Icons.close), onPressed: () => change(() => (exercise['sets'] as List).removeAt(item.key))),
+              ]),
+            if (!finished) TextButton.icon(onPressed: () => change(() => (exercise['sets'] as List).add(newSet())), icon: const Icon(Icons.add), label: const Text('Подход')),
+          ]))),
+        if (!finished) ...[
+          OutlinedButton.icon(icon: const Icon(Icons.add), label: const Text('Добавить упражнение'), onPressed: () async {
+            final name = await ask('Название упражнения');
+            if (!mounted || name == null) return;
+            change(() => exercises.add({'name': name, 'sets': [newSet()]}));
+          }),
+          FilledButton(onPressed: exercises.any((e) => (e['sets'] as List).any((s) => s['done'] == true)) ? () => change(() => session['finished'] = true) : null, child: const Text('Завершить тренировку')),
+        ] else TextButton(onPressed: () => change(() => session['finished'] = false), child: const Text('Редактировать')),
+      ],
+    ]);
   }
 }
