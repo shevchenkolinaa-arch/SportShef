@@ -2574,6 +2574,85 @@ class _AccountPanelState extends State<AccountPanel> {
     password.dispose();
     super.dispose();
   }
+  static const cloudKeys = <String, String>{
+    'diary_v1': 'workouts',
+    'nutrition_v1': 'nutrition',
+    'nutrition_profile_v1': 'profile',
+    'supplements_v1': 'supplements',
+    'water_days_v1': 'water',
+  };
+  static const settingKeys = <String>[
+    'custom_exercises_v1', 'workout_programs_v1', 'nutrition_goals_v1',
+    'nutrition_favorites_v1', 'recipes_v1', 'water_goal_v1',
+    'supplement_presets_v1', 'supplement_custom_v1', 'body_progress_v1',
+  ];
+  Future<void> cloud(bool upload) async {
+    final uid = auth.currentUser?.id;
+    if (busy || uid == null) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(upload ? 'Сохранить в облако?' : 'Восстановить из облака?'),
+      content: Text(upload
+        ? 'Данные этого устройства заменят предыдущую облачную копию текущего аккаунта. Убедитесь, что дневники принадлежат вам.'
+        : 'Облачная копия заменит локальные дневники и настройки. Несохранённые в облаке изменения могут быть потеряны.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Продолжить')),
+      ],
+    ));
+    if (confirmed != true || !mounted || busy || auth.currentUser?.id != uid) return;
+    setState(() { busy = true; message = ''; });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final table = Supabase.instance.client.from('user_data');
+      if (upload) {
+        final row = <String, dynamic>{'user_id': uid, 'updated_at': DateTime.now().toUtc().toIso8601String()};
+        for (final entry in cloudKeys.entries) {
+          final raw = prefs.getString(entry.key);
+          row[entry.value] = raw == null ? (entry.value == 'profile' || entry.value == 'water' ? <String, dynamic>{} : <dynamic>[]) : jsonDecode(raw);
+        }
+        row['settings'] = <String, dynamic>{'snapshot_version': 1, 'preferences': {for (final k in settingKeys) k: prefs.get(k)}};
+        if (auth.currentUser?.id != uid) throw StateError('account');
+        await table.upsert(row, onConflict: 'user_id');
+        message = 'Облачная копия сохранена.';
+      } else {
+        final row = await table.select().eq('user_id', uid).maybeSingle();
+        if (row == null) {
+          message = 'Облачной копии пока нет.';
+        } else {
+          final settings = row['settings'];
+          if (settings is! Map || settings['snapshot_version'] != 1 || settings['preferences'] is! Map) {
+            throw StateError('snapshot');
+          }
+          final saved = settings['preferences'] as Map;
+          final next = <String, dynamic>{};
+          for (final e in cloudKeys.entries) {
+            final v = row[e.value];
+            if (v is! Map && v is! List) throw StateError('data');
+            next[e.key] = jsonEncode(v);
+          }
+          for (final k in settingKeys) {
+            final v = saved[k];
+            if (v != null && v is! String && v is! int && !(v is List && v.every((x) => x is String))) throw StateError('data');
+            next[k] = v;
+          }
+          if (auth.currentUser?.id != uid) throw StateError('account');
+          for (final e in next.entries) {
+            final v = e.value;
+            final ok = v == null ? await prefs.remove(e.key)
+              : v is String ? await prefs.setString(e.key, v)
+              : v is int ? await prefs.setInt(e.key, v)
+              : await prefs.setStringList(e.key, List<String>.from(v as List));
+            if (!ok) throw StateError('save');
+          }
+          message = 'Копия восстановлена. Перезапустите приложение, чтобы обновить все разделы.';
+        }
+      }
+    } catch (_) {
+      message = 'Не удалось завершить операцию. Проверьте соединение и права доступа к базе.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
   Future<void> submit(String action) async {
     if (busy) return;
     if (action != 'logout' && (!email.text.contains('@') || password.text.length < 8)) {
@@ -2608,10 +2687,13 @@ class _AccountPanelState extends State<AccountPanel> {
       children: [
         const Text('Аккаунт SportShef', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        const Text('Дневники пока хранятся на этом устройстве. Облачная синхронизация ещё не подключена.'),
+        const Text('Дневники хранятся на устройстве. Облачное резервное копирование доступно после входа. Автоматической синхронизации пока нет.'),
         const SizedBox(height: 12),
         if (user != null) ...[
           Text(user.email ?? 'Аккаунт'),
+          FilledButton(onPressed: busy ? null : () => cloud(true), child: const Text('Сохранить в облако')),
+          OutlinedButton(onPressed: busy ? null : () => cloud(false), child: const Text('Восстановить из облака')),
+          const Text('При выходе локальные дневники остаются на устройстве. Не используйте общий профиль устройства для чужих данных.'),
           OutlinedButton(onPressed: busy ? null : () => submit('logout'), child: const Text('Выйти')),
         ] else ...[
           TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Электронная почта')),
