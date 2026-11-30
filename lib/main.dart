@@ -1322,6 +1322,8 @@ class _SupplementDiaryState extends State<SupplementDiary> {
   };
   List<dynamic> entries = [];
   List<String> own = [];
+  Map<String,dynamic> presets = {};
+  String presetKey(String name) => name.trim().toLowerCase();
   DateTime day = DateTime.now();
   bool ready = false;
   String? error;
@@ -1332,13 +1334,14 @@ class _SupplementDiaryState extends State<SupplementDiary> {
     try {
       final p = await SharedPreferences.getInstance();
       final data = jsonDecode(p.getString('supplements_v1') ?? '[]') as List;
-      if (mounted) setState(() { entries = data; own = p.getStringList('supplement_custom_v1') ?? []; ready = true; error = null; });
+      if (mounted) setState(() { entries = data; presets = jsonDecode(p.getString('supplement_presets_v1') ?? '{}') as Map<String,dynamic>; own = p.getStringList('supplement_custom_v1') ?? []; ready = true; error = null; });
     } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки'); }
   }
   Future<void> save() async {
     try {
       final p = await SharedPreferences.getInstance();
       if (!await p.setString('supplements_v1', jsonEncode(entries))) throw StateError('save');
+      if (!await p.setString('supplement_presets_v1', jsonEncode(presets))) throw StateError('save');
       if (!await p.setStringList('supplement_custom_v1', own)) throw StateError('save');
       if (mounted) setState(() => error = null);
     } catch (_) { if (mounted) setState(() => error = 'Ошибка сохранения'); }
@@ -1360,32 +1363,43 @@ class _SupplementDiaryState extends State<SupplementDiary> {
   }
   Future<void> edit({String name = '', dynamic existing}) async {
     name = existing?['name']?.toString() ?? name;
-    String amount = existing?['amount']?.toString() ?? '';
-    String unit = existing?['unit']?.toString() ?? 'г';
-    String note = existing?['note']?.toString() ?? '';
+    final preset = existing == null ? presets[presetKey(name)] : null;
+    String amount = existing?['amount']?.toString() ?? preset?['amount']?.toString() ?? '';
+    String unit = existing?['unit']?.toString() ?? preset?['unit']?.toString() ?? 'г';
+    String note = existing?['note']?.toString() ?? preset?['note']?.toString() ?? '';
     String time = existing?['time']?.toString() ?? TimeOfDay.now().format(context);
-    bool track = existing?['macros'] is List || RegExp(r'протеин|сывороточ|казеин|гейнер|изотоник|гель|декстрин|декстроза|масло|рыбий жир|коллаген', caseSensitive: false).hasMatch(name);
-    final macros = List<String>.generate(4, (i) => existing?['macros']?[i]?.toString() ?? '');
+    bool track = existing?['macros'] is List || preset != null || RegExp(r'протеин|сывороточ|казеин|гейнер|изотоник|гель|декстрин|декстроза|масло|рыбий жир|коллаген', caseSensitive: false).hasMatch(name);
+    String basis = existing?['basis']?.toString() ?? preset?['basis']?.toString() ?? (existing?['macros'] is List ? amount : '100');
+    final macros = List<String>.generate(4, (i) => (existing?['reference']?[i] ?? existing?['macros']?[i] ?? preset?['reference']?[i])?.toString() ?? '');
+    double? numValue(String v) { final n = double.tryParse(v.replaceAll(',', '.')); return n != null && n.isFinite && n >= 0 ? n : null; }
+    double? total(int i) { final a = numValue(amount), b = numValue(basis), m = numValue(macros[i]); if (a == null || b == null || b <= 0 || m == null) return null; final t = a / b * m; return t.isFinite ? t : null; }
+    bool remember = true;
     final form = GlobalKey<FormState>();
     final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
       title: const Text('Запись приёма'),
       content: SizedBox(width: 420, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextFormField(initialValue: name, decoration: const InputDecoration(labelText: 'Название'), onChanged: (v) => name = v, validator: (v) => (v ?? '').trim().isEmpty ? 'Введите название' : null),
-        TextFormField(initialValue: amount, decoration: const InputDecoration(labelText: 'Количество по этикетке'), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => amount = v, validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n <= 0 ? 'Введите количество' : null; }),
+        TextFormField(initialValue: amount, decoration: const InputDecoration(labelText: 'Количество по этикетке'), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => refresh(() => amount = v), validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n <= 0 ? 'Введите количество' : null; }),
         DropdownButton<String>(isExpanded: true, value: unit, items: [for (final u in ['г','мг','мкг','мл','МЕ','капсула','таблетка','порция','мерная ложка','капля']) DropdownMenuItem(value: u, child: Text(u))], onChanged: (v) { if (v != null) refresh(() => unit = v); }),
         TextButton.icon(icon: const Icon(Icons.schedule), label: Text(time), onPressed: () async { final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.now()); if (t != null && ctx.mounted) refresh(() => time = t.format(ctx)); }),
         SwitchListTile(title: const Text('Учитывать КБЖУ в питании'), value: track, onChanged: (v) => refresh(() => track = v)),
         if (track) ...[
-          const Text('Укажите КБЖУ всей фактически принятой порции по этикетке.'),
-          for (int i = 0; i < 4; i++) TextFormField(initialValue: macros[i], decoration: InputDecoration(labelText: ['Калории, ккал','Белки, г','Жиры, г','Углеводы, г'][i]), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => macros[i] = v, validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 ? 'Введите значение от 0' : null; }),
+          Text('КБЖУ по этикетке на указанное количество ($unit).'),
+          TextFormField(initialValue: basis, decoration: InputDecoration(labelText: 'Количество по этикетке, $unit'), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => refresh(() => basis = v), validator: (v) => (numValue(v ?? '') ?? 0) <= 0 ? 'Введите число больше 0' : null),
+          for (int i = 0; i < 4; i++) TextFormField(initialValue: macros[i], decoration: InputDecoration(labelText: ['Калории, ккал','Белки, г','Жиры, г','Углеводы, г'][i]), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => refresh(() => macros[i] = v), validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 ? 'Введите значение от 0' : null; }),
+          const SizedBox(height: 12),
+          const Text('КБЖУ фактической порции', style: TextStyle(fontWeight: FontWeight.bold)),
+          for (int i = 0; i < 4; i++) Text('${['Калории','Белки','Жиры','Углеводы'][i]}: ${total(i)?.toStringAsFixed(1) ?? "—"}'),
+          SwitchListTile(title: const Text('Запомнить данные для следующего приёма'), value: remember, onChanged: (v) => refresh(() => remember = v)),
         ],
         TextFormField(initialValue: note, decoration: const InputDecoration(labelText: 'Бренд / примечание'), onChanged: (v) => note = v),
       ])))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx,true); }, child: const Text('Сохранить'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () { if (form.currentState!.validate() && (!track || List.generate(4, (i) => total(i)).every((v) => v != null))) Navigator.pop(ctx,true); }, child: const Text('Сохранить'))],
     )));
     if (!mounted || ok != true) return;
-    final item = {'name':name.trim(),'amount':double.parse(amount.replaceAll(',','.')),'unit':unit,'time':time,'note':note,'date':key(day), if (track) 'macros': macros.map((v) => double.parse(v.replaceAll(',', '.'))).toList()};
+    final item = {'name':name.trim(),'amount':double.parse(amount.replaceAll(',','.')),'unit':unit,'time':time,'note':note,'date':key(day), if (track) 'macros': List.generate(4, (i) => total(i)!), if (track) 'basis': numValue(basis), if (track) 'reference': macros.map((v) => numValue(v)!).toList()};
     setState(() {
+      if (track && remember) presets[presetKey(name)] = {'amount': item['amount'], 'unit': unit, 'note': note, 'basis': item['basis'], 'reference': item['reference']};
       if (existing == null) { entries.add(item); } else { entries[entries.indexOf(existing)] = item; }
       if (!catalog.values.expand((v) => v).any((v) => v.toLowerCase() == name.trim().toLowerCase()) && !own.any((v) => v.toLowerCase() == name.trim().toLowerCase())) own.add(name.trim());
     });
