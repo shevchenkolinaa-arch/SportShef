@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
 
+  mobile_scanner: ^6.0.11
   http: ^1.2.2
   shared_preferences: ^2.3.5
 

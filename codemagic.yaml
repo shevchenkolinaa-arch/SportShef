@@ -7,6 +7,17 @@ workflows:
     scripts:
       - name: Generate platform files
         script: flutter create --platforms=android,ios --org com.sportshef .
+      - name: Configure camera and internet permissions
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          for permission in ['CAMERA', 'INTERNET']:
+              if 'android.permission.' + permission not in s:
+                  s = s.replace('<application', '<uses-permission android:name="android.permission.' + permission + '"/>\n    <application', 1)
+          p.write_text(s)
+          PY
       - name: Install dependencies
         script: flutter pub get
       - name: Build debug APK
@@ -22,6 +33,9 @@ workflows:
     scripts:
       - name: Generate platform files
         script: flutter create --platforms=android,ios --org com.sportshef .
+      - name: Configure iOS camera permission
+        script: |
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Camera is used to scan food barcodes" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription Camera is used to scan food barcodes" ios/Runner/Info.plist
       - name: Install dependencies
         script: flutter pub get
       - name: Build unsigned iOS app
