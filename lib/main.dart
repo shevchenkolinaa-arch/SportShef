@@ -494,6 +494,101 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть'))],
     )));
   }
+  Future<void> programs() async {
+    const plans = <String, List<List<String>>>{
+      'Новичок · всё тело · 3 дня': [
+        ['Гоблет-приседания','Жим гантелей','Тяга верхнего блока','Мёртвый жук'],
+        ['Жим ногами','Горизонтальная тяга','Жим гантелей сидя','Ягодичный мост'],
+        ['Гоблет-приседания','Жим в грудном тренажёре','Тяга гантели','Скручивания']],
+      'Опытный · верх / низ · 4 дня': [
+        ['Жим штанги лёжа','Горизонтальная тяга','Махи в стороны','Молотки'],
+        ['Приседания','Румынская тяга','Подъём на носки'],
+        ['Жим гантелей на наклонной скамье','Тяга верхнего блока','Жим гантелей сидя','Разгибание рук на блоке'],
+        ['Жим ногами','Болгарские выпады','Сгибание ног сидя','Ягодичный мост']],
+      'Продвинутый · сплит · 5 дней': [
+        ['Жим штанги лёжа','Жим гантелей на наклонной скамье','Бабочка'],
+        ['Подтягивания','Тяга штанги в наклоне','Горизонтальная тяга'],
+        ['Приседания','Румынская тяга','Жим ногами','Подъём на носки'],
+        ['Жим гантелей сидя','Махи в стороны','Обратные разведения'],
+        ['Подъём штанги на бицепс','Молотки','Разгибание рук на блоке','Французский жим']],
+      'Сила · 3 дня': [
+        ['Приседания','Жим штанги лёжа','Горизонтальная тяга'],
+        ['Становая тяга','Армейский жим','Тяга верхнего блока'],
+        ['Приседания','Жим штанги лёжа','Тяга штанги в наклоне']],
+      'Мышечная масса · 3 дня': [
+        ['Жим гантелей','Жим гантелей сидя','Разгибание рук на блоке'],
+        ['Тяга верхнего блока','Горизонтальная тяга','Молотки'],
+        ['Жим ногами','Румынская тяга','Ягодичный мост','Подъём на носки']],
+      'Контроль веса · 3 дня': [
+        ['Гоблет-приседания','Жим гантелей','Горизонтальная тяга'],
+        ['Выпады назад','Тяга верхнего блока','Мёртвый жук'],
+        ['Жим ногами','Жим гантелей сидя','Ягодичный мост']],
+      'Дома без оборудования · 3 дня': [
+        ['Приседания','Отжимания','Мёртвый жук'],
+        ['Выпады назад','Ягодичный мост','Обратные скручивания'],
+        ['Приседания','Отжимания','Ягодичный мост одной ногой']],
+      'Дома с гантелями · 3 дня': [
+        ['Гоблет-приседания','Жим гантелей','Тяга гантели'],
+        ['Румынская тяга','Жим гантелей сидя','Молотки'],
+        ['Болгарские выпады','Тяга гантели','Махи в стороны']],
+    };
+    final prefs = await SharedPreferences.getInstance();
+    final own = <String, List<List<String>>>{};
+    try {
+      final raw = jsonDecode(prefs.getString('workout_programs_v1') ?? '{}') as Map;
+      for (final e in raw.entries) {
+        own[e.key.toString()] = (e.value as List).map((d) => List<String>.from(d as List)).toList();
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    final choice = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Программы тренировок'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Выберите программу. Вес задаётся самостоятельно. Начинайте с лёгкой нагрузки и оставляйте 2–3 повторения в запасе.'),
+        for (final e in {...plans, ...own}.entries) ExpansionTile(title: Text(e.key), children: [
+          for (int i = 0; i < e.value.length; i++) ListTile(title: Text('День ${i+1}'), subtitle: Text(e.value[i].join(' · '))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, e.key), child: const Text('Выбрать программу')),
+        ]),
+        if (sessions.isNotEmpty) OutlinedButton(onPressed: () => Navigator.pop(ctx, '__custom__'), child: const Text('Создать свою из тренировок дневника')),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть'))],
+    ));
+    if (!mounted || choice == null) return;
+    if (choice == '__custom__') {
+      final name = await ask('Название своей программы');
+      if (!mounted || name == null) return;
+      final picked = <int>{};
+      final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+        title: const Text('Выберите тренировочные дни'),
+        content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (int i=0; i<sessions.length; i++) CheckboxListTile(value: picked.contains(i), title: Text(sessions[i]['name'].toString()), onChanged: (v) => refresh(() { if(v == true) { picked.add(i); } else { picked.remove(i); } })),
+        ]))),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx,true), child: const Text('Сохранить'))],
+      )));
+      if (!mounted || ok != true) return;
+      own['Моя · $name'] = [for(final i in picked) [for(final e in sessions[i]['exercises'] as List) e['name'].toString()]].where((d) => d.isNotEmpty).toList();
+      if (own['Моя · $name']!.isEmpty) return;
+      await prefs.setString('workout_programs_v1', jsonEncode(own));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Программа сохранена')));
+      return;
+    }
+    final plan = plans[choice] ?? own[choice]!;
+    final start = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+    if (!mounted || start == null) return;
+    final offsets = plan.length == 5 ? [0,1,2,4,5] : plan.length == 4 ? [0,1,3,4] : List<int>.generate(plan.length,(i)=>i*2);
+    final strength = choice.startsWith('Сила');
+    final beginner = choice.startsWith('Новичок');
+    restTimer?.cancel();
+    change(() {
+      remaining = 0;
+      restSeconds = strength ? 120 : 90;
+      selected = sessions.length;
+      for (int i=0;i<plan.length;i++) {
+        sessions.add({'name':'$choice · День ${i+1}', 'date':start.add(Duration(days:offsets[i])).toIso8601String(), 'finished':false,
+          'exercises':[for(final name in plan[i]) {'name':name,'sets':List.generate(beginner ? 2 : 3, (_) => {'weight':0.0,'reps':strength ? 5 : 10,'done':false})}]});
+      }
+    });
+  }
   Future<void> weeklyPlan() async {
     const days = ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
     final now = DateTime.now();
@@ -655,6 +750,7 @@ class _WorkoutDiaryState extends State<WorkoutDiary> {
         OutlinedButton.icon(onPressed: calendar, icon: const Icon(Icons.calendar_month), label: const Text('Календарь')),
         OutlinedButton.icon(onPressed: sessions.isEmpty ? null : weeklyPlan, icon: const Icon(Icons.view_week), label: const Text('План недели')),
       ]),
+      if (ready) FilledButton.icon(onPressed: programs, icon: const Icon(Icons.list_alt), label: const Text('Готовые и мои программы')),
       if (ready) statistics(),
       if (session != null) ...[
         DropdownButton<int>(isExpanded: true, value: selected, items: [
