@@ -203,41 +203,7 @@ class _SportShefHomeState extends State<SportShefHome> {
             ),
           ),
           const NutritionDiary(summaryOnly: true),
-          Row(
-            children: [
-              Expanded(
-                child: _panel(
-                  child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Вес тела', style: TextStyle(color: Colors.white60)),
-                      SizedBox(height: 8),
-                      Text('82,4 кг',
-                          style: TextStyle(
-                              fontSize: 21, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _panel(
-                  child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Тренировки',
-                          style: TextStyle(color: Colors.white60)),
-                      SizedBox(height: 8),
-                      Text('12 / 16',
-                          style: TextStyle(
-                              color: _orange,
-                              fontSize: 21,
-                              fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+          const RealProgress(summary: true),
           _waterCard(),
         ],
       );
@@ -246,41 +212,7 @@ class _SportShefHomeState extends State<SportShefHome> {
 
   Widget _nutrition() => const NutritionDiary();
 
-  Widget _progress() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _header('Мой прогресс', 'Демонстрационные показатели'),
-          _panel(
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Вес тела'),
-                SizedBox(height: 7),
-                Text('82,4 кг',
-                    style:
-                        TextStyle(fontSize: 30, fontWeight: FontWeight.bold)),
-                Text('−0,6 кг за неделю',
-                    style: TextStyle(color: _orange)),
-              ],
-            ),
-          ),
-          _panel(
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Личные рекорды',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                SizedBox(height: 12),
-                Text('Жим лёжа · 90 кг'),
-                Divider(),
-                Text('Приседания · 110 кг'),
-                Divider(),
-                Text('Становая тяга · 140 кг'),
-              ],
-            ),
-          ),
-        ],
-      );
+  Widget _progress() => const RealProgress();
 
   final _musicSearch = TextEditingController();
   final _favorites = <String>{};
@@ -393,14 +325,6 @@ class _SportShefHomeState extends State<SportShefHome> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           children: [
             Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: pages[_tab])),
-            const Padding(
-              padding: EdgeInsets.all(14),
-              child: Text(
-                'Раздел прогресса пока содержит демонстрационные данные.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-            ),
           ],
         ),
       ),
@@ -2385,4 +2309,141 @@ class _SupplementDiaryState extends State<SupplementDiary> {
       const Text('Каталог предназначен для учёта, а не для рекомендаций. Указывайте фактическую дозу по этикетке. Не превышайте назначенные дозы. При включённом учёте КБЖУ автоматически добавляются в питание. Не записывайте ту же порцию повторно.'),
     ]);
   }
+}
+
+class RealProgress extends StatefulWidget {
+  const RealProgress({super.key, this.summary = false});
+  final bool summary;
+  @override
+  State<RealProgress> createState() => _RealProgressState();
+}
+class _RealProgressState extends State<RealProgress> {
+  List<dynamic> measurements = [], workouts = [];
+  String metric = 'Вес тела', exercise = '';
+  int days = 30;
+  bool ready = false;
+  String? error;
+  static const metrics = ['Вес тела', 'Талия', 'Грудь', 'Бёдра', 'Бицепс'];
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final m = jsonDecode(p.getString('body_progress_v1') ?? '[]') as List;
+      final w = jsonDecode(p.getString('diary_v1') ?? '[]') as List;
+      if (!mounted) return;
+      setState(() { measurements = m; workouts = w; ready = true; error = null; });
+    } catch (_) { if (mounted) setState(() => error = 'Не удалось загрузить прогресс'); }
+  }
+  DateTime? date(dynamic x) => DateTime.tryParse(x.toString());
+  bool inPeriod(dynamic x) {
+    final d = date(x), now = DateTime.now();
+    return d != null && !d.isBefore(DateTime(now.year, now.month, now.day).subtract(Duration(days: days - 1))) && !d.isAfter(now);
+  }
+  List<dynamic> get completed => workouts.where((w) => w['finished'] == true).toList();
+  Map<String, double> records(Iterable<dynamic> source) {
+    final result = <String,double>{};
+    for (final w in source) {
+      for (final e in (w['exercises'] as List? ?? [])) {
+        final name = e['name'].toString().trim().toLowerCase();
+        for (final set in (e['sets'] as List? ?? [])) {
+          final kg = double.tryParse(set['weight'].toString()) ?? 0;
+          if (set['done'] == true && kg.isFinite && kg > (result[name] ?? 0)) result[name] = kg;
+        }
+      }
+    }
+    return result;
+  }
+  Future<void> persist(List<dynamic> next) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!await p.setString('body_progress_v1', jsonEncode(next))) throw StateError('save');
+      if (mounted) setState(() { measurements = next; error = null; });
+    } catch (_) { if (mounted) setState(() => error = 'Не удалось сохранить замер'); }
+  }
+  Future<void> add() async {
+    String kind = metric;
+    DateTime day = DateTime.now();
+    String raw = '';
+    final result = await showDialog<Map<String,dynamic>>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('Новый замер'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButton<String>(isExpanded: true, value: kind, items: metrics.map((m) => DropdownMenuItem(value:m,child:Text(m))).toList(), onChanged:(v) { if(v!=null) refresh(()=>kind=v); }),
+        TextButton(onPressed: () async { final d = await showDatePicker(context:ctx, initialDate:day, firstDate:DateTime(2000), lastDate:DateTime.now()); if(d!=null && ctx.mounted) refresh(()=>day=d); }, child:Text(day.toIso8601String().substring(0,10))),
+        TextField(keyboardType:const TextInputType.numberWithOptions(decimal:true), onChanged:(v)=>refresh(()=>raw=v), decoration:InputDecoration(labelText:kind == 'Вес тела' ? 'Килограммы' : 'Сантиметры')),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Отмена')), FilledButton(onPressed: valid(raw) ? ()=>Navigator.pop(ctx, {'metric':kind,'date':day.toIso8601String(),'value':double.parse(raw.replaceAll(',','.'))}) : null,child:const Text('Сохранить'))],
+    )));
+    if(result!=null && mounted) { await persist([...measurements,result]); if(mounted) setState(()=>metric=kind); }
+  }
+  bool valid(String s) { final n=double.tryParse(s.replaceAll(',','.')); return n!=null && n.isFinite && n>0 && n<=500; }
+  Widget panel(Widget child) => Card(child:Padding(padding:const EdgeInsets.all(16),child:child));
+  String fmt(num n) => n.toStringAsFixed(n == n.roundToDouble() ? 0 : 1);
+  Widget chart(List<double> values) => values.isEmpty ? const Padding(padding:EdgeInsets.all(16),child:Text('Пока нет записей за этот период')) : Column(children:[
+    SizedBox(height:150,width:double.infinity,child:CustomPaint(painter:ProgressLine(values))),
+    Text('Первая запись: ${fmt(values.first)} · Последняя: ${fmt(values.last)}'),
+  ]);
+  @override
+  Widget build(BuildContext context) {
+    if(error!=null && !ready) return TextButton(onPressed:load,child:Text(error!));
+    if(!ready) return const Center(child:CircularProgressIndicator());
+    final all = measurements.where((m)=>m['metric']==metric).toList()..sort((a,b)=>a['date'].toString().compareTo(b['date'].toString()));
+    final weights = measurements.where((m)=>m['metric']=='Вес тела').toList()..sort((a,b)=>a['date'].toString().compareTo(b['date'].toString()));
+    final period = completed.where((w)=>inPeriod(w['date'])).toList()..sort((a,b)=>a['date'].toString().compareTo(b['date'].toString()));
+    final best = records(completed);
+    final names = best.keys.toList()..sort();
+    final selected = names.contains(exercise) ? exercise : (names.isEmpty ? null : names.first);
+    if(widget.summary) return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Мой прогресс',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+      Text(weights.isEmpty ? 'Вес тела: нет замеров' : 'Вес тела: ${weights.last['value']} кг'),
+      Text('Завершено тренировок за 30 дней: ${period.length}'),
+    ]));
+    int sets=0,reps=0; double kg=0;
+    for(final w in period) { for(final e in (w['exercises'] as List? ?? [])) { for(final s in (e['sets'] as List? ?? [])) { if(s['done']==true) { sets++; reps+=int.tryParse(s['reps'].toString())??0; kg+=double.tryParse(s['weight'].toString())??0; } } } }
+    final visible=all.where((m)=>inPeriod(m['date'])).toList();
+    final exerciseValues=<double>[];
+    if(selected!=null) { for(final w in period) { final v=records([w])[selected]; if(v!=null) exerciseValues.add(v); } }
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const Text('Мой прогресс',style:TextStyle(fontSize:27,fontWeight:FontWeight.bold)),
+      if(error!=null) Text(error!),
+      Wrap(spacing:8,children:[7,30,90,365].map((d)=>ChoiceChip(label:Text('$d дн.'),selected:days==d,onSelected:(_)=>setState(()=>days=d))).toList()),
+      panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Замеры тела',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+        DropdownButton<String>(value:metric,isExpanded:true,items:metrics.map((m)=>DropdownMenuItem(value:m,child:Text(m))).toList(),onChanged:(v)=>setState(()=>metric=v!)),
+        FilledButton.icon(onPressed:add,icon:const Icon(Icons.add),label:const Text('Добавить замер')),
+        chart(visible.map((m)=>(m['value'] as num).toDouble()).toList()),
+        if(visible.length>1) Text('Изменение: ${fmt((visible.last['value'] as num)-(visible.first['value'] as num))} ${metric=='Вес тела'?'кг':'см'}'),
+        for(final m in visible.reversed.take(10)) ListTile(title:Text('${m['value']} ${metric=='Вес тела'?'кг':'см'}'),subtitle:Text(m['date'].toString().substring(0,10)),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:() async { final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Удалить замер?'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),TextButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Удалить'))])); if(yes==true && mounted) await persist(measurements.where((x)=>!identical(x,m)).toList()); })),
+      ])),
+      panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Статистика тренировок',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+        Text('Завершено тренировок: ${period.length}'),Text('Подходы: $sets · Повторения: $reps'),Text('Общий вес: ${fmt(kg)} кг'),const Text('Сумма веса выполненных подходов',style:TextStyle(color:Colors.white54)),
+      ])),
+      panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Рабочие веса',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+        if(selected!=null) DropdownButton<String>(isExpanded:true,value:selected,items:names.map((n)=>DropdownMenuItem(value:n,child:Text(n,overflow:TextOverflow.ellipsis))).toList(),onChanged:(v)=>setState(()=>exercise=v!)),
+        chart(exerciseValues),
+        if(selected!=null) Text('Личный рекорд за всё время: ${fmt(best[selected]!)} кг'),
+      ])),
+    ]);
+  }
+}
+class ProgressLine extends CustomPainter {
+  ProgressLine(this.values);
+  final List<double> values;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if(values.isEmpty) return;
+    double lo=values.reduce((a,b)=>a<b?a:b), hi=values.reduce((a,b)=>a>b?a:b);
+    if(hi==lo) { hi+=1; lo-=1; }
+    final grid=Paint()..color=Colors.white12..strokeWidth=1;
+    for(int i=0;i<5;i++) { final y=10+(size.height-20)*i/4; canvas.drawLine(Offset(8,y),Offset(size.width-8,y),grid); }
+    final points=<Offset>[];
+    for(int i=0;i<values.length;i++) { points.add(Offset(values.length==1?size.width/2:8+(size.width-16)*i/(values.length-1),10+(size.height-20)*(hi-values[i])/(hi-lo))); }
+    final line=Paint()..color=_orange..strokeWidth=3..strokeCap=StrokeCap.round;
+    for(int i=1;i<points.length;i++) { canvas.drawLine(points[i-1],points[i],line); }
+    for(final p in points) { canvas.drawCircle(p,4,line); }
+  }
+  @override
+  bool shouldRepaint(covariant ProgressLine oldDelegate)=>true;
 }
