@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 
@@ -1842,6 +1843,40 @@ class _NutritionDiaryState extends State<NutritionDiary> {
     ));
     if (mounted && ok == true) { setState(() => goals = values.map((v) => double.parse(v.replaceAll(',', '.'))).toList()); await save(); }
   }
+  Future<void> lookupBarcode(String meal) async {
+    String code = '';
+    final picked = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Поиск по штрихкоду'),
+      content: TextField(autofocus: true, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Цифры под штрихкодом'), onChanged: (v) => code = v.trim()),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () => Navigator.pop(ctx,code), child: const Text('Найти'))],
+    ));
+    if (!mounted || picked == null) return;
+    void message(String v) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(v))); }
+    if (!RegExp(r'^(\d{8}|\d{12}|\d{13}|\d{14})$').hasMatch(picked)) { message('Введите корректный штрихкод'); return; }
+    message('Поиск в Open Food Facts…');
+    try {
+      final uri = Uri.https('world.openfoodfacts.org', '/api/v2/product/$picked.json', {'fields':'product_name,product_name_ru,brands,nutriments'});
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      if (response.statusCode == 404) { message('Продукт не найден. Добавьте его вручную.'); return; }
+      if (response.statusCode != 200) { message('Сервис временно недоступен'); return; }
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (data['status'] != 1 || data['product'] is! Map) { message('Продукт не найден'); return; }
+      final product = data['product'] as Map;
+      final nutrients = product['nutriments'];
+      final name = (product['product_name_ru'] ?? product['product_name'] ?? picked).toString();
+      final brand = (product['brands'] ?? '').toString();
+      final title = brand.isEmpty ? name : '$name · $brand';
+      final values = <dynamic>[title];
+      for (final k in ['energy-kcal_100g','proteins_100g','fat_100g','carbohydrates_100g']) {
+        final v = nutrients is Map ? nutrients[k] : null;
+        values.add(v is num && v.isFinite && v >= 0 ? v : '');
+      }
+      values.add('г');
+      message('Проверьте КБЖУ и единицы по упаковке. Заполните отсутствующие значения.');
+      await editFood(meal, null, values);
+    } catch (_) { message('Не удалось подключиться к базе. Попробуйте позже или добавьте продукт вручную.'); }
+  }
   Future<void> chooseFood(String meal) async {
     String query = '';
     int mode = 0;
@@ -1875,10 +1910,11 @@ class _NutritionDiaryState extends State<NutritionDiary> {
               })),
           ])),
         ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>[]), child: const Text('Свой продукт'))]);
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>['__barcode__']), child: const Text('Штрихкод')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>[]), child: const Text('Свой продукт'))]);
     }));
     if (!mounted || picked == null) return;
     if (picked.isEmpty) { await editFood(meal); return; }
+    if (picked.length == 1 && picked[0] == '__barcode__') { await lookupBarcode(meal); return; }
     await editFood(meal, null, picked);
   }
   bool isDrink(String name) => RegExp(r'вода|сок|молоко|кефир|ряженка|сливки|кофе|чай|напиток|лимонад|компот|морс|квас', caseSensitive: false).hasMatch(name);
