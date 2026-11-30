@@ -795,6 +795,7 @@ class NutritionDiary extends StatefulWidget {
 
 class _NutritionDiaryState extends State<NutritionDiary> {
   List<dynamic> entries = [];
+  List<dynamic> recipes = [];
   List<dynamic> supplements = [];
   List<dynamic> goals = [2500, 180, 80, 260];
   DateTime day = DateTime.now();
@@ -1814,7 +1815,7 @@ class _NutritionDiaryState extends State<NutritionDiary> {
       final e = jsonDecode(p.getString('nutrition_v1') ?? '[]') as List;
       final supp = jsonDecode(p.getString('supplements_v1') ?? '[]') as List;
       final g = jsonDecode(p.getString('nutrition_goals_v1') ?? '[2500,180,80,260]') as List;
-      if (mounted) setState(() { entries = e; supplements = supp; goals = g; favorites = (p.getStringList('nutrition_favorites_v1') ?? []).toSet(); ready = true; error = null; });
+      if (mounted) setState(() { entries = e; recipes = jsonDecode(p.getString('recipes_v1') ?? '[]') as List; supplements = supp; goals = g; favorites = (p.getStringList('nutrition_favorites_v1') ?? []).toSet(); ready = true; error = null; });
     } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки питания'); }
   }
   Future<void> save() async {
@@ -1877,6 +1878,82 @@ class _NutritionDiaryState extends State<NutritionDiary> {
       await editFood(meal, null, values);
     } catch (_) { message('Не удалось подключиться к базе. Попробуйте позже или добавьте продукт вручную.'); }
   }
+  List<double> recipeTotals(List<dynamic> ingredients) => List.generate(4, (i) => ingredients.fold<double>(0, (sum, e) => sum + (e['grams'] as num).toDouble() * (e['values'][i] as num).toDouble() / 100));
+  Future<void> saveRecipes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('recipes_v1', jsonEncode(recipes))) throw StateError('save');
+    } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось сохранить рецепты'))); }
+  }
+  Future<Map<String,dynamic>?> recipeIngredient(BuildContext parent, [dynamic existing]) async {
+    List<dynamic>? food;
+    if (existing == null) {
+      String query = '';
+      food = await showDialog<List<dynamic>>(context: parent, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final source = <List<dynamic>>[...foods, ...entries.reversed.map((e) => <dynamic>[e['name'], ...e['values'] as List, e['unit'] ?? 'г'])];
+        final seen = <String>{};
+        final visible = source.where((f) => seen.add(f[0].toString()) && query.toLowerCase().split(RegExp(r'\s+')).every((w) => f[0].toString().toLowerCase().contains(w))).toList();
+        return AlertDialog(title: const Text('Ингредиент'), content: SizedBox(width: 460, height: 420, child: Column(children: [
+          TextField(decoration: const InputDecoration(hintText: 'Поиск продукта'), onChanged: (v) => refresh(() => query = v)),
+          Expanded(child: ListView.builder(itemCount: visible.length, itemBuilder: (ctx,i) => ListTile(title: Text(visible[i][0].toString()), onTap: () => Navigator.pop(ctx,visible[i])))),
+        ])), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), TextButton(onPressed: () => Navigator.pop(ctx,<dynamic>[]), child: const Text('Свой ингредиент'))]);
+      }));
+      if (food == null || !parent.mounted) return null;
+    }
+    String name = existing?['name']?.toString() ?? (food!.isEmpty ? '' : food[0].toString());
+    final values = List<String>.generate(5, (i) => i == 0 ? (existing?['grams']?.toString() ?? '100') : (existing != null ? existing['values'][i-1].toString() : food!.isEmpty ? '' : food[i].toString()));
+    String unit = existing?['unit']?.toString() ?? (food != null && food.length > 5 ? food[5].toString() : 'г');
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: parent, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(title: const Text('Количество ингредиента'), content: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextFormField(initialValue: name, decoration: const InputDecoration(labelText: 'Название'), onChanged: (v) => name = v, validator: (v) => (v ?? '').trim().isEmpty ? 'Введите название' : null),
+      DropdownButton<String>(value: unit, items: const [DropdownMenuItem(value:'г',child:Text('Граммы')),DropdownMenuItem(value:'мл',child:Text('Миллилитры'))], onChanged: (v) { if(v != null) refresh(() => unit = v); }),
+      Text('КБЖУ на 100 $unit — проверьте по упаковке'),
+      for(int i=0;i<5;i++) TextFormField(initialValue: values[i], decoration: InputDecoration(labelText: i==0 ? 'Количество, $unit' : labels[i-1]), keyboardType: const TextInputType.numberWithOptions(decimal:true), onChanged:(v)=>values[i]=v, validator:(v){final n=double.tryParse((v??'').replaceAll(',','.'));return n==null || !n.isFinite || n<0 || (i==0 && n==0) ? 'Введите корректное число' : null;}),
+    ]))), actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Отмена')),FilledButton(onPressed:(){if(form.currentState!.validate()) Navigator.pop(ctx,true);},child:const Text('Добавить'))])));
+    if(ok!=true) return null;
+    final nums=values.map((v)=>double.parse(v.replaceAll(',','.'))).toList();
+    return {'name':name.trim(),'grams':nums.first,'unit':unit,'values':nums.sublist(1)};
+  }
+  Future<void> editRecipe([dynamic existing]) async {
+    String name=existing?['name']?.toString() ?? '';
+    String weight=existing?['weight']?.toString() ?? '';
+    final ingredients=<dynamic>[...?existing?['ingredients'] as List?];
+    final form=GlobalKey<FormState>();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+      final totals=recipeTotals(ingredients);
+      final w=double.tryParse(weight.replaceAll(',','.'));
+      return AlertDialog(title:const Text('Мой рецепт'),content:SizedBox(width:460,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextFormField(initialValue:name,decoration:const InputDecoration(labelText:'Название блюда'),onChanged:(v)=>name=v,validator:(v)=>(v??'').trim().isEmpty?'Введите название':null),
+        for(int i=0;i<ingredients.length;i++) ListTile(title:Text(ingredients[i]['name'].toString()),subtitle:Text("${ingredients[i]['grams']} ${ingredients[i]['unit']}"),onTap:()async{final e=await recipeIngredient(ctx,ingredients[i]);if(e!=null&&ctx.mounted)refresh(()=>ingredients[i]=e);},trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>refresh(()=>ingredients.removeAt(i)))),
+        OutlinedButton.icon(onPressed:()async{final e=await recipeIngredient(ctx);if(e!=null&&ctx.mounted)refresh(()=>ingredients.add(e));},icon:const Icon(Icons.add),label:const Text('Добавить ингредиент')),
+        TextFormField(initialValue:weight,decoration:const InputDecoration(labelText:'Вес готового блюда, г'),keyboardType:const TextInputType.numberWithOptions(decimal:true),onChanged:(v)=>refresh(()=>weight=v),validator:(v){final n=double.tryParse((v??'').replaceAll(',','.'));return n==null||!n.isFinite||n<=0?'Введите вес больше нуля':null;}),
+        const SizedBox(height:12),const Text('КБЖУ всего блюда'),
+        for(int i=0;i<4;i++) Text('${labels[i]}: ${totals[i].toStringAsFixed(1)}'),
+        if(w!=null&&w.isFinite&&w>0) ...[const Text('На 100 г готового блюда'),for(int i=0;i<4;i++) Text('${labels[i]}: ${(totals[i]*100/w).toStringAsFixed(1)}')],
+      ])))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Отмена')),FilledButton(onPressed:ingredients.isEmpty?null:(){if(form.currentState!.validate())Navigator.pop(ctx,true);},child:const Text('Сохранить'))]);
+    }));
+    if(!mounted||ok!=true)return;
+    final item={'name':name.trim(),'weight':double.parse(weight.replaceAll(',','.')),'ingredients':ingredients};
+    setState((){if(existing==null){recipes.add(item);}else{recipes[recipes.indexOf(existing)]=item;}});
+    await saveRecipes();
+  }
+  Future<void> myRecipes([String? meal]) async {
+    final selected=await showDialog<dynamic>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Мои рецепты'),content:SizedBox(width:460,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      if(recipes.isEmpty)const Text('Пока нет рецептов'),
+      for(final r in recipes) ListTile(title:Text(r['name'].toString()),subtitle:Text("${r['weight']} г · ${recipeTotals(r['ingredients'] as List)[0].toStringAsFixed(1)} ккал всего"),onTap:()=>Navigator.pop(ctx,{'action':meal==null?'edit':'use','recipe':r}),trailing:PopupMenuButton<String>(onSelected:(v)=>Navigator.pop(ctx,{'action':v,'recipe':r}),itemBuilder:(_)=>const [PopupMenuItem(value:'edit',child:Text('Редактировать')),PopupMenuItem(value:'delete',child:Text('Удалить'))])),
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Закрыть')),FilledButton(onPressed:()=>Navigator.pop(ctx,{'action':'new'}),child:const Text('Создать рецепт'))]));
+    if(!mounted||selected==null)return;
+    final r=selected['recipe'];
+    switch(selected['action']){
+      case 'new': await editRecipe(); break;
+      case 'edit': await editRecipe(r); break;
+      case 'delete':
+        final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Удалить рецепт?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Удалить'))]));
+        if(mounted&&yes==true){setState(()=>recipes.remove(r));await saveRecipes();} break;
+      case 'use':
+        if(meal!=null)await editFood(meal,null,<dynamic>[r['name'],...recipeTotals(r['ingredients'] as List).map((v)=>v*100/(r['weight'] as num)), 'г']); break;
+    }
+  }
   Future<void> chooseFood(String meal) async {
     String query = '';
     int mode = 0;
@@ -1910,10 +1987,11 @@ class _NutritionDiaryState extends State<NutritionDiary> {
               })),
           ])),
         ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>['__barcode__']), child: const Text('Штрихкод')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>[]), child: const Text('Свой продукт'))]);
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>['__recipe__']), child: const Text('Рецепты')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>['__barcode__']), child: const Text('Штрихкод')), TextButton(onPressed: () => Navigator.pop(ctx, <dynamic>[]), child: const Text('Свой продукт'))]);
     }));
     if (!mounted || picked == null) return;
     if (picked.isEmpty) { await editFood(meal); return; }
+    if (picked.length == 1 && picked[0] == '__recipe__') { await myRecipes(meal); return; }
     if (picked.length == 1 && picked[0] == '__barcode__') { await lookupBarcode(meal); return; }
     await editFood(meal, null, picked);
   }
@@ -1967,6 +2045,7 @@ class _NutritionDiaryState extends State<NutritionDiary> {
           if (mounted && picked != null) setState(() => day = picked);
         }),
         TextButton(onPressed: editGoals, child: const Text('Цели КБЖУ')),
+        OutlinedButton.icon(onPressed: () => myRecipes(), icon: const Icon(Icons.menu_book), label: const Text('Мои рецепты')),
       ]),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (int i = 0; i < 4; i++) ...[
