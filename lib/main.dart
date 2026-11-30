@@ -242,7 +242,7 @@ class _SportShefHomeState extends State<SportShefHome> {
 
   Widget _workouts() => const WorkoutDiary();
 
-  Widget _nutrition() => Column(children: [OutlinedButton.icon(onPressed: () => setState(() => _tab = 6), icon: const Icon(Icons.medication_outlined), label: const Text('Спортивные добавки и витамины')), const NutritionDiary()]);
+  Widget _nutrition() => const NutritionDiary();
 
   Widget _progress() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -368,14 +368,14 @@ class _SportShefHomeState extends State<SportShefHome> {
       _dashboard(),
       _workouts(),
       _nutrition(),
+      const SupplementDiary(),
       _progress(),
       _profile(),
       _music(),
-      const SupplementDiary(),
     ];
     return Scaffold(
       appBar: AppBar(
-        actions: [IconButton(tooltip: 'Спортивные добавки', icon: const Icon(Icons.medication_outlined), onPressed: () => setState(() => _tab = 6))],
+        actions: [IconButton(tooltip: 'Спортивные добавки', icon: const Icon(Icons.medication_outlined), onPressed: () => setState(() => _tab = 3))],
         title: const Text.rich(
           TextSpan(
             children: [
@@ -403,7 +403,7 @@ class _SportShefHomeState extends State<SportShefHome> {
         ),
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab == 6 ? 2 : _tab,
+        selectedIndex: _tab,
         onDestinationSelected: (index) => setState(() => _tab = index),
         backgroundColor: const Color(0xFF181818),
         indicatorColor: _orange.withValues(alpha: 0.18),
@@ -414,6 +414,7 @@ class _SportShefHomeState extends State<SportShefHome> {
               icon: Icon(Icons.fitness_center), label: 'Тренировки'),
           NavigationDestination(
               icon: Icon(Icons.restaurant_outlined), label: 'Питание'),
+          NavigationDestination(icon: Icon(Icons.medication_outlined), label: 'Добавки'),
           NavigationDestination(
               icon: Icon(Icons.show_chart_outlined), label: 'Прогресс'),
           NavigationDestination(
@@ -793,6 +794,7 @@ class NutritionDiary extends StatefulWidget {
 
 class _NutritionDiaryState extends State<NutritionDiary> {
   List<dynamic> entries = [];
+  List<dynamic> supplements = [];
   List<dynamic> goals = [2500, 180, 80, 260];
   DateTime day = DateTime.now();
   bool ready = false;
@@ -990,8 +992,9 @@ class _NutritionDiaryState extends State<NutritionDiary> {
     try {
       final p = await SharedPreferences.getInstance();
       final e = jsonDecode(p.getString('nutrition_v1') ?? '[]') as List;
+      final supp = jsonDecode(p.getString('supplements_v1') ?? '[]') as List;
       final g = jsonDecode(p.getString('nutrition_goals_v1') ?? '[2500,180,80,260]') as List;
-      if (mounted) setState(() { entries = e; goals = g; favorites = (p.getStringList('nutrition_favorites_v1') ?? []).toSet(); ready = true; error = null; });
+      if (mounted) setState(() { entries = e; supplements = supp; goals = g; favorites = (p.getStringList('nutrition_favorites_v1') ?? []).toSet(); ready = true; error = null; });
     } catch (_) { if (mounted) setState(() => error = 'Ошибка загрузки питания'); }
   }
   Future<void> save() async {
@@ -1099,7 +1102,8 @@ class _NutritionDiaryState extends State<NutritionDiary> {
   Widget build(BuildContext context) {
     if (!ready) return error == null ? const Center(child: CircularProgressIndicator()) : TextButton(onPressed: load, child: Text(error!));
     final daily = entries.where((e) => e['date'] == key(day)).toList();
-    final totals = List.generate(4, (i) => daily.fold<double>(0, (sum, e) => sum + amount(e, i)));
+    final suppDaily = supplements.where((e) => e['date'] == key(day) && e['macros'] is List).toList();
+    final totals = List.generate(4, (i) => daily.fold<double>(0, (sum, e) => sum + amount(e, i)) + suppDaily.fold<double>(0, (sum,e) => sum + (e['macros'][i] as num).toDouble()));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(widget.summaryOnly ? 'Питание сегодня' : 'Питание', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
       if (!widget.summaryOnly) Wrap(spacing: 8, children: [
@@ -1119,6 +1123,11 @@ class _NutritionDiaryState extends State<NutritionDiary> {
       ]))),
       if (error != null) TextButton(onPressed: save, child: Text(error!)),
       if (!widget.summaryOnly) const WaterDiary(),
+      if (!widget.summaryOnly && suppDaily.isNotEmpty) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Спортивные добавки · учтены автоматически', style: TextStyle(fontWeight: FontWeight.bold)),
+        for (final e in suppDaily) ListTile(title: Text(e['name'].toString()), subtitle: Text("${e['macros'][0]} ккал · Б ${e['macros'][1]} · Ж ${e['macros'][2]} · У ${e['macros'][3]} г")),
+        const Text('Редактирование и удаление — в разделе Добавки.'),
+      ]))),
       if (!widget.summaryOnly) for (final meal in meals) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
         Row(children: [Expanded(child: Text(meal, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))), IconButton(onPressed: () => chooseFood(meal), icon: const Icon(Icons.add_circle_outline), tooltip: 'Добавить продукт')]),
         for (final e in daily.where((e) => e['meal'] == meal)) ListTile(
@@ -1355,6 +1364,8 @@ class _SupplementDiaryState extends State<SupplementDiary> {
     String unit = existing?['unit']?.toString() ?? 'г';
     String note = existing?['note']?.toString() ?? '';
     String time = existing?['time']?.toString() ?? TimeOfDay.now().format(context);
+    bool track = existing?['macros'] is List || RegExp(r'протеин|сывороточ|казеин|гейнер|изотоник|гель|декстрин|декстроза|масло|рыбий жир|коллаген', caseSensitive: false).hasMatch(name);
+    final macros = List<String>.generate(4, (i) => existing?['macros']?[i]?.toString() ?? '');
     final form = GlobalKey<FormState>();
     final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
       title: const Text('Запись приёма'),
@@ -1363,12 +1374,17 @@ class _SupplementDiaryState extends State<SupplementDiary> {
         TextFormField(initialValue: amount, decoration: const InputDecoration(labelText: 'Количество по этикетке'), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => amount = v, validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n <= 0 ? 'Введите количество' : null; }),
         DropdownButton<String>(isExpanded: true, value: unit, items: [for (final u in ['г','мг','мкг','мл','МЕ','капсула','таблетка','порция','мерная ложка','капля']) DropdownMenuItem(value: u, child: Text(u))], onChanged: (v) { if (v != null) refresh(() => unit = v); }),
         TextButton.icon(icon: const Icon(Icons.schedule), label: Text(time), onPressed: () async { final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.now()); if (t != null && ctx.mounted) refresh(() => time = t.format(ctx)); }),
+        SwitchListTile(title: const Text('Учитывать КБЖУ в питании'), value: track, onChanged: (v) => refresh(() => track = v)),
+        if (track) ...[
+          const Text('Укажите КБЖУ всей фактически принятой порции по этикетке.'),
+          for (int i = 0; i < 4; i++) TextFormField(initialValue: macros[i], decoration: InputDecoration(labelText: ['Калории, ккал','Белки, г','Жиры, г','Углеводы, г'][i]), keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (v) => macros[i] = v, validator: (v) { final n = double.tryParse((v ?? '').replaceAll(',', '.')); return n == null || !n.isFinite || n < 0 ? 'Введите значение от 0' : null; }),
+        ],
         TextFormField(initialValue: note, decoration: const InputDecoration(labelText: 'Бренд / примечание'), onChanged: (v) => note = v),
       ])))),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')), FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx,true); }, child: const Text('Сохранить'))],
     )));
     if (!mounted || ok != true) return;
-    final item = {'name':name.trim(),'amount':double.parse(amount.replaceAll(',','.')),'unit':unit,'time':time,'note':note,'date':key(day)};
+    final item = {'name':name.trim(),'amount':double.parse(amount.replaceAll(',','.')),'unit':unit,'time':time,'note':note,'date':key(day), if (track) 'macros': macros.map((v) => double.parse(v.replaceAll(',', '.'))).toList()};
     setState(() {
       if (existing == null) { entries.add(item); } else { entries[entries.indexOf(existing)] = item; }
       if (!catalog.values.expand((v) => v).any((v) => v.toLowerCase() == name.trim().toLowerCase()) && !own.any((v) => v.toLowerCase() == name.trim().toLowerCase())) own.add(name.trim());
@@ -1387,7 +1403,7 @@ class _SupplementDiaryState extends State<SupplementDiary> {
       Text('Записей за день: ${daily.length}'),
       for (final e in daily) Card(child: ListTile(title: Text(e['name'].toString()), subtitle: Text("${e['amount']} ${e['unit']} · ${e['time']}\n${e['note']}"), onTap: () => edit(existing:e), trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async { setState(() => entries.remove(e)); await save(); }))),
       if (error != null) TextButton(onPressed: save, child: Text(error!)),
-      const Text('Каталог предназначен для учёта, а не для рекомендаций. Указывайте фактическую дозу по этикетке. Не превышайте назначенные дозы. Калории и КБЖУ протеина, гейнера и других продуктов записывайте отдельно в питании.'),
+      const Text('Каталог предназначен для учёта, а не для рекомендаций. Указывайте фактическую дозу по этикетке. Не превышайте назначенные дозы. При включённом учёте КБЖУ автоматически добавляются в питание. Не записывайте ту же порцию повторно.'),
     ]);
   }
 }
