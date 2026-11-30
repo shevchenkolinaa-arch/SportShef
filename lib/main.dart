@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(url: 'https://eqluhpkaffhdwcmfjubl.supabase.co', anonKey: 'sb_publishable_DOJj6cusX-9HXujmqww4gg_WPrJ0uOS');
   runApp(const SportShefApp());
 }
 
@@ -294,7 +296,7 @@ class _SportShefHomeState extends State<SportShefHome> {
     );
   }
 
-  Widget _profile() => const NutritionProfile();
+  Widget _profile() => const Column(children: [AccountPanel(), NutritionProfile()]);
 
   @override
   Widget build(BuildContext context) {
@@ -2542,4 +2544,85 @@ class ProgressLine extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant ProgressLine oldDelegate)=>true;
+}
+
+class AccountPanel extends StatefulWidget {
+  const AccountPanel({super.key});
+  @override
+  State<AccountPanel> createState() => _AccountPanelState();
+}
+class _AccountPanelState extends State<AccountPanel> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final auth = Supabase.instance.client.auth;
+  StreamSubscription<AuthState>? subscription;
+  bool busy = false;
+  String message = '';
+  @override
+  void initState() {
+    super.initState();
+    subscription = auth.onAuthStateChange.listen((event) {
+      if (mounted) setState(() {});
+    }, onError: (Object error) {
+      if (mounted) setState(() => message = 'Ошибка соединения с аккаунтом.');
+    });
+  }
+  @override
+  void dispose() {
+    subscription?.cancel();
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+  Future<void> submit(String action) async {
+    if (busy) return;
+    if (action != 'logout' && (!email.text.contains('@') || password.text.length < 8)) {
+      setState(() => message = 'Введите email и пароль не короче 8 символов.');
+      return;
+    }
+    setState(() { busy = true; message = ''; });
+    try {
+      if (action == 'logout') {
+        await auth.signOut();
+      } else if (action == 'register') {
+        final response = await auth.signUp(email: email.text.trim(), password: password.text);
+        message = response.session == null ? 'Проверьте почту и подтвердите регистрацию.' : 'Аккаунт создан.';
+      } else {
+        await auth.signInWithPassword(email: email.text.trim(), password: password.text);
+        message = 'Вход выполнен.';
+      }
+      password.clear();
+    } on AuthException {
+      message = 'Не удалось выполнить действие. Проверьте данные, подтверждение почты или повторите позже.';
+    } catch (_) {
+      message = 'Ошибка соединения. Повторите позже.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final user = auth.currentUser;
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Аккаунт SportShef', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        const Text('Дневники пока хранятся на этом устройстве. Облачная синхронизация ещё не подключена.'),
+        const SizedBox(height: 12),
+        if (user != null) ...[
+          Text(user.email ?? 'Аккаунт'),
+          OutlinedButton(onPressed: busy ? null : () => submit('logout'), child: const Text('Выйти')),
+        ] else ...[
+          TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Электронная почта')),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Пароль')),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: busy ? null : () => submit('login'), child: const Text('Войти')),
+          OutlinedButton(onPressed: busy ? null : () => submit('register'), child: const Text('Зарегистрироваться')),
+        ],
+        if (busy) const LinearProgressIndicator(),
+        if (message.isNotEmpty) Text(message),
+      ],
+    )));
+  }
 }
